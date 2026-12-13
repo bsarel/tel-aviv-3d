@@ -198,7 +198,7 @@ $('scene').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 1.5, 30000);
 const controls = new MapControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.12; controls.maxPolarAngle = 1.38; controls.minDistance = 25; controls.maxDistance = 9000; controls.screenSpacePanning = false;
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.maxPolarAngle = 1.38; controls.minDistance = 6; controls.maxDistance = 9000; controls.screenSpacePanning = false;
 const START = M.places[0].p;
 controls.target.set(START[0], 0, -START[1]);
 camera.position.set(START[0] + 420, 460, -START[1] + 620);
@@ -960,7 +960,6 @@ const signMat = new THREE.ShaderMaterial({
     }`,
 });
 const signMesh = new THREE.InstancedMesh(signGeo, signMat, 400); signMesh.count = 0; signMesh.frustumCulled = false; busGroup.add(signMesh);
-const followMarker = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.4, 4), new THREE.MeshBasicMaterial({ color: 0xffd23f })); followMarker.rotation.x = Math.PI; followMarker.visible = false; scene.add(followMarker);
 const liveRides = new Map(), routeCache = new Map();
 const API = 'https://open-bus-stride-api.hasadna.org.il';
 const [LON0, LAT0] = M.origin, [KX, KY] = M.k;
@@ -1025,7 +1024,7 @@ function updateBuses() {
     }
   }
   const laneFree = (a, lane) => !a.nb.some(({ b, ahead }) => Math.round(b.r.laneT) === lane && Math.abs(b.r.lane - lane) < 0.9 && ahead > -SAFE && ahead < SAFE + 4);
-  let n = 0, ns = 0; for (const m of opMeshes.values()) m.count = 0; followMarker.visible = false;
+  let n = 0, ns = 0; for (const m of opMeshes.values()) m.count = 0;
   const tx = controls.target.x, ty = -controls.target.z, signR = camera.position.distanceTo(controls.target) < 1200 ? 650 : 0;
   for (const a of act) {
     const r = a.r, lg = a.lg;
@@ -1046,7 +1045,6 @@ function updateBuses() {
     dummy.position.set(x, 0.12, -y); dummy.rotation.set(0, a.s.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
     const m = opMesh(r.op); m.setMatrixAt(m.count, dummy.matrix); m.userData.slots[m.count] = n; m.count++;
     if (signR && ns < 400 && Math.hypot(x - tx, y - ty) < signR) { const sl = signSlot(r); if (sl) { signMesh.setMatrixAt(ns, dummy.matrix); signAttr.setXYZ(ns, sl.i % 2, Math.floor(sl.i / 2), sl.w); ns++; } }
-    if (r.id === follow) { followMarker.position.set(x, 6.5 + Math.sin(clock * 3) * 0.3, -y); followMarker.visible = true; }
     busSlots[n] = { r, s: a.s }; n++;
   }
   busMesh.count = n; for (const m of opMeshes.values()) m.instanceMatrix.needsUpdate = true;
@@ -1242,28 +1240,42 @@ function nearbyBuses(st) {
   return lines.size ? [...lines].sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0)).join(', ') : 'none right now';
 }
 // ------------------------------------------------------------------ follow a bus
-let followPrev = null, followLost = 0;
+let followPrev = null, followLost = 0, followYaw = null, orbiting = false;
+// camera offset in the bus's own frame (metres forward, to its right, up): a front three-quarter view of the LED signs
+const FOLLOW_CAM0 = { f: 15, r: 5.5, up: 4.2 }, FOLLOW_AIM = { f: 4.5, up: 2.4 };
+let followCam = { ...FOLLOW_CAM0 };
+const busLocal = (x, y, yaw, f, r, up) => { const dx = Math.cos(yaw), dy = Math.sin(yaw); return new THREE.Vector3(x + dx * f + dy * r, up, -(y + dy * f - dx * r)); };
 function busInfo(r, s) {
   return `<div class="t" dir="auto">Line ${esc(r.line)} · ${esc(r.op)}</div>${r.to ? row('Towards', esc(r.to)) : ''}${row('Speed', `${s.kmh} km/h`)}${row('Vehicle', esc(r.veh))}${row('Last GPS report', `${Math.max(0, Math.round(clock - s.last))} s before shown time`)}<div class="seg"><button id="unfollow">Stop following</button></div>`;
 }
 function startFollow(r, s) {
-  follow = r.id; followPrev = null; followLost = 0;
-  const to = new THREE.Vector3(s.x, 0, -s.y); const off = camera.position.clone().sub(controls.target).setLength(Math.min(260, camera.position.distanceTo(controls.target)));
-  fly = { t0: performance.now(), fromT: controls.target.clone(), toT: to, fromP: camera.position.clone(), toP: to.clone().add(off), follow: true };
+  follow = r.id; followPrev = null; followLost = 0; followYaw = s.yaw; followCam = { ...FOLLOW_CAM0 };
+  fly = { t0: performance.now(), fromT: controls.target.clone(), toT: busLocal(s.x, s.y, s.yaw, FOLLOW_AIM.f, 0, FOLLOW_AIM.up), fromP: camera.position.clone(), toP: busLocal(s.x, s.y, s.yaw, followCam.f, followCam.r, followCam.up), follow: true };
   show(busInfo(r, s)); $('unfollow').addEventListener('click', () => { stopFollow(); show(''); });
 }
 function stopFollow() { follow = null; followPrev = null; }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && follow) { stopFollow(); show(''); } });
+// while following, a rotate or zoom by the viewer becomes the new camera offset around the bus
+controls.addEventListener('start', () => { if (follow) orbiting = true; });
+controls.addEventListener('end', () => {
+  if (!follow || !orbiting) return; orbiting = false;
+  const sl = busSlots.slice(0, busMesh.count).find((b) => b.r.id === follow); if (!sl) return;
+  const yaw = followYaw ?? sl.s.yaw, dx = Math.cos(yaw), dy = Math.sin(yaw);
+  const ox = camera.position.x - sl.s.x, oy = -camera.position.z - sl.s.y;
+  followCam = { f: ox * dx + oy * dy, r: ox * dy - oy * dx, up: Math.max(1.5, camera.position.y) };
+});
 function followTick() {
   if (!follow) return;
   let sl = null; for (let i = 0; i < busMesh.count; i++) if (busSlots[i].r.id === follow) { sl = busSlots[i]; break; }
   if (!sl) { if (++followLost > 600) { stopFollow(); show(''); } return; }
   followLost = 0;
-  const pos = new THREE.Vector3(sl.s.x, 0, -sl.s.y);
-  if (fly && fly.follow) { fly.toP.add(pos.clone().sub(fly.toT)); fly.toT.copy(pos); return; }
-  if (followPrev) { const d = pos.clone().sub(followPrev); camera.position.add(d); controls.target.add(d); }
-  followPrev = pos;
-  if (frame % 20 === 0 && !$('info').hidden) { const u = $('unfollow'); show(busInfo(sl.r, sl.s)); $('unfollow').addEventListener('click', () => { stopFollow(); show(''); }); }
+  const { x, y, yaw } = sl.s;
+  let d = yaw - followYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); followYaw += d * (1 - Math.exp(-frameDt * 3)); // turn with the bus, smoothly
+  const wantP = busLocal(x, y, followYaw, followCam.f, followCam.r, followCam.up), wantT = busLocal(x, y, followYaw, FOLLOW_AIM.f, 0, FOLLOW_AIM.up);
+  if (fly && fly.follow) { fly.toP.copy(wantP); fly.toT.copy(wantT); }
+  else if (orbiting) { const pos = new THREE.Vector3(x, 0, -y); if (followPrev) { const dv = pos.clone().sub(followPrev); camera.position.add(dv); controls.target.add(dv); } followPrev = pos; }
+  else { const k = 1 - Math.exp(-frameDt * 6); camera.position.lerp(wantP, k); controls.target.lerp(wantT, k); followPrev = new THREE.Vector3(x, 0, -y); }
+  if (frame % 20 === 0 && !$('info').hidden) { show(busInfo(sl.r, sl.s)); $('unfollow').addEventListener('click', () => { stopFollow(); show(''); }); }
 }
 
 // ------------------------------------------------------------------ loop
