@@ -79,7 +79,12 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | Landmark facades from photographs | done | seven facade variants in the shader; 17 buildings found by their OpenStreetMap name; helipad and mast as extra geometry |
 | Tower variety and crowns | done | four glass tints, three wall rhythms, set-back plant floor |
 | Parapets, roof tones, balcony bays, window frames, sky-tinted glass | done | all in the facade shader plus a lowered roof polygon |
-| Roof shapes (hipped, gabled, domes), the port deck and hangars, elevated interchanges | todo | next candidates |
+| Tel Aviv Port: wooden deck, hangars with pitched roofs, carousel | done | deck = the plaza and pier areas inside the port; hangars = the large low sheds there |
+| More landmarks (about 45 buildings in all) | done | an eighth facade variant (concrete grid); chimney, lighthouse, bell tower, minaret, spire and fountain as extra geometry |
+| Sea drawn over the coarse municipal bathing zones; triangles outside an area's outline dropped; scanline sea underlay | done | fixed a sand-coloured wedge over the water off the port |
+| Marina and Jaffa Port boats, beach parasols and lifeguard towers, lake boats, the Luna Park wheel | done | placed by rule on real areas (marina basin, sea behind the Jaffa breakwater, named OSM beaches); not individual real objects |
+| Tiled hip roofs | done | 318 buildings tagged in OSM (`roofs.json`) plus small pre-1931 houses; near-rectangular footprints only |
+| Domes, elevated interchanges, Rabin and Habima squares, HaTachana, boulevard kiosks | todo | next candidates |
 
 Facades are drawn in code from what photographs show; no imagery or third-party 3D model is copied.
 

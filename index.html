@@ -222,7 +222,7 @@ let earlyLiveP = (async () => {
     return rows;
   } catch { return null; }
 })();
-const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b64.txt', roads: 'roads.b64.txt', graph: 'graph.b64.txt', trees: 'trees.b64.txt', points: 'points.b64.txt', addr: 'addr.b64.txt', transit: 'transit.json', parts: 'parts.json' };
+const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b64.txt', roads: 'roads.b64.txt', graph: 'graph.b64.txt', trees: 'trees.b64.txt', points: 'points.b64.txt', addr: 'addr.b64.txt', transit: 'transit.json', parts: 'parts.json', roofs: 'roofs.json' };
 const fromB64 = (txt) => { const s = atob(txt.replace(/\s+/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
 let loaded = 0;
 const setLoad = (msg, v) => { $('load-msg').textContent = msg; if (v != null) $('load-bar').value = v; };
@@ -360,7 +360,7 @@ openSea.rotation.x = -Math.PI / 2; openSea.position.set(-M.half[0] - 2000 - 1000
 
 const AREA_STYLE = {
   sea: [0x3f7f9c, 0.02], water: [0x4a8fab, 0.06], swimming_pool: [0x56b6d4, 0.07], marina: [0x4a8fab, 0.06],
-  beach: [0xe9dcb8, 0.03], sand: [0xe9dcb8, 0.03],
+  beach: [0xe9dcb8, 0.012], sand: [0xe9dcb8, 0.03], // beaches lie under the sea layers: the municipal bathing zones are coarse boxes that include the water
   park: [0x9fbf73, 0.04], garden: [0xa7c47d, 0.045], garden_tlv: [0xa3c278, 0.045], village_green: [0xa3c278, 0.045], grass: [0xa8c67f, 0.045],
   meadow: [0xb8c98a, 0.04], grassland: [0xb8c98a, 0.04], recreation_ground: [0xa3c278, 0.04], dog_park: [0xb1c48a, 0.05], playground: [0xd8c79a, 0.05],
   pitch: [0x7fae5e, 0.055], golf_course: [0x93bd6c, 0.04], stadium: [0xb7b0a2, 0.045], track: [0xb5654a, 0.056],
@@ -377,6 +377,12 @@ const AREA_STYLE = {
     for (let h = 1; h < a.r.length; h++) shape.holes.push(new THREE.Path(toV(a.r[h])));
     let g; try { g = new THREE.ShapeGeometry(shape); } catch { continue; }
     g.deleteAttribute('uv'); g.deleteAttribute('normal');
+    { // a self-touching outline can make the triangulator span across open water or streets: keep only triangles that lie inside the outline
+      const o = a.r[0], n = o.length / 2, P = g.attributes.position.array, I = g.index.array, keep = [];
+      const inside = (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = o[i * 2], yi = o[i * 2 + 1], xj = o[j * 2], yj = o[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+      for (let t = 0; t < I.length; t += 3) { const x = (P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3]) / 3, y = (P[I[t] * 3 + 1] + P[I[t + 1] * 3 + 1] + P[I[t + 2] * 3 + 1]) / 3; if (inside(x, y)) keep.push(I[t], I[t + 1], I[t + 2]); }
+      if (keep.length < I.length) g.setIndex(keep);
+    }
     if (!byKind.has(a.k)) byKind.set(a.k, []); byKind.get(a.k).push(g);
   }
   for (const [k, gs] of byKind) {
@@ -389,6 +395,21 @@ const AREA_STYLE = {
     if (k === 'sea') { m.material = new THREE.MeshPhongMaterial({ color, shininess: 60, specular: 0x6a8a99, side: THREE.DoubleSide }); m.receiveShadow = false; }
     flatLayer(m, y);
   }
+}
+// the sea polygon is too intricate for the triangulator in places (harbours, breakwaters) and leaves holes that show the ground:
+// a scanline fill of the same polygon lies just beneath it and closes them
+for (const a of D.areas) {
+  if (a.k !== 'sea') continue; const r = a.r[0], n = r.length / 2, STEP = 1.5, pos = [], idx = []; let y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) { y0 = Math.min(y0, r[i * 2 + 1]); y1 = Math.max(y1, r[i * 2 + 1]); }
+  for (let y = y0; y < y1; y += STEP) {
+    const ym = y + STEP / 2, xs = [];
+    for (let i = 0, j = n - 1; i < n; j = i++) { const yi = r[i * 2 + 1], yj = r[j * 2 + 1]; if ((yi > ym) !== (yj > ym)) xs.push(r[i * 2] + ((ym - yi) / (yj - yi)) * (r[j * 2] - r[i * 2])); }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) { const o = pos.length / 3; pos.push(xs[k], 0, -y, xs[k + 1], 0, -y, xs[k + 1], 0, -(y + STEP), xs[k], 0, -(y + STEP)); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  const nn = new Float32Array(pos.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: AREA_STYLE.sea[0], shininess: 60, specular: 0x6a8a99, side: THREE.DoubleSide })); m.userData.kind = 'area'; flatLayer(m, 0.015); scene.add(m);
 }
 setLoad('Laying out streets…', 0.45); await tick();
 
@@ -555,7 +576,7 @@ const FACADE_FRAG_MAIN = `
   int st = int(vInfo.x + 0.5); float seed = vInfo.y / 255.0; float floors = max(1.0, vInfo.z); float flags = vInfo.w;
   bool pil = mod(flags, 2.0) > 0.5; bool estH = mod(floor(flags / 16.0), 2.0) > 0.5;
   // tv: facade variant of a 3D part or landmark (0 = the era style); tint: its real colour
-  int tv = int(vTint.a * 255.0 + 0.5); vec3 tint = vTint.rgb; bool hasTint = tint.r + tint.g + tint.b > 0.01; bool lm = tv >= 1 && tv <= 7;
+  int tv = int(vTint.a * 255.0 + 0.5); vec3 tint = vTint.rgb; bool hasTint = tint.r + tint.g + tint.b > 0.01; bool lm = tv >= 1 && tv <= 8;
   vec3 base = palette(st, seed);
   // plaster is never one colour across a city: warm and cool whites, the odd pale yellow or pink
   if (st >= 1 && st <= 5 || st == 0) { float hj = h1(seed * 7.3), hk = h1(seed * 13.7); base *= vec3(1.0 + .035 * (hj - .4), 1.0 + .015 * (hk - .5), 1.0 - .07 * hj * hk); if (hk > .9 && st != 2) base = mix(base, vec3(.93,.84,.74), .45); }
@@ -615,6 +636,11 @@ const FACADE_FRAG_MAIN = `
         col = mix(gl, vec3(.92,.93,.94), fr5); glassAmt = 1.0 - fr5; coverage = .7; base = vec3(.92,.93,.94);
       } else if (tv == 6) { // plain cast or clad surface
         col = (hasTint ? tint : vec3(.75)) * (0.96 + .04 * h2(floor(vec2(u, v) * .7))); coverage = 0.0; base = col;
+      } else if (tv == 8) { // a deep concrete grid: every window set back in its own cell
+        vec3 cc8 = hasTint ? tint : vec3(.76,.74,.70);
+        float cell = boxAA(vec2(fract(u / 3.2), fv), vec4(.10, .90, .14, .88), vec2(fwidth(u / 3.2), fw.y) + 1e-4);
+        vec3 inner = mix(vec3(.13,.16,.19), vec3(.26,.32,.37), smoothstep(.85, .25, fv)); // shadow under the lintel
+        col = mix(cc8 * (0.96 + .04 * h2(floor(vec2(u / 3.2, fi)))), inner, cell); glassAmt = cell; coverage = .6; base = cc8; gl = inner;
       } else { // glass between white vertical piers
         float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.05, .95, .10, 1.0), fm);
         float pier = 1.0 - boxAA(vec2(fract(u / 4.5), .5), vec4(.11, .89, -1.0, 2.0), vec2(fwidth(u / 4.5), 1.0) + 1e-4);
@@ -772,7 +798,7 @@ function underBuilding(x, y) { // a bus inside a terminal or a passage under a b
 const signedArea = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; };
 const roofSpots = [];
 // ---- volumes: a building is one extrusion, or several (OSM 3D parts, a tower crown), each with its own colour and facade variant
-const VAR = { GLASS: 1, DIAGRID: 2, WHITEGRID: 3, BANDS: 4, FRAME: 5, SOLID: 6, PIERS: 7, PLASTER: 9 };
+const VAR = { GLASS: 1, DIAGRID: 2, WHITEGRID: 3, BANDS: 4, FRAME: 5, SOLID: 6, PIERS: 7, CONCRETE: 8, PLASTER: 9 };
 const inPolyPt = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
 const insetRing = (p, k) => { let cx = 0, cy = 0; for (const q of p) { cx += q[0]; cy += q[1]; } cx /= p.length; cy /= p.length; return p.map((q) => [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k]); };
 const lmExtras = [], lmLog = [];
@@ -819,6 +845,47 @@ const lmExtras = [], lmLog = [];
   for (const b of near(32.0700, 34.7942, 40, 120).slice(0, 1)) dress(b, VAR.GLASS, [70, 92, 110], 'Electra Tower');
   for (const [la, lo] of [[32.0689, 34.7939], [32.0684, 34.7938]]) for (const b of near(la, lo, 30, 120).slice(0, 1)) if (!b.lm) dress(b, VAR.GLASS, [48, 86, 96], 'Alon Towers');
   { const [x, y] = at(32.0749, 34.7877); lmExtras.push({ kind: 'mast', x, y, h: 138 }); } // Marganit Tower
+  // more of the skyline and the civic buildings (positions: named buildings in OpenStreetMap)
+  const one = (la, lo, R, minH, variant, tint, name, opt) => { for (const b of near(la, lo, R, minH).slice(0, 1)) if (!b.lm) dress(b, variant, tint, name, opt); };
+  one(32.0818, 34.7804, 60, 35, VAR.CONCRETE, [198, 192, 180], 'Tel Aviv City Hall', { wrap: false });
+  one(32.0727, 34.7791, 50, 12, VAR.SOLID, [243, 243, 240], 'Habima Theatre');
+  one(32.0735, 34.7799, 50, 10, VAR.BANDS, [216, 210, 198], 'Culture Palace', { wrap: false });
+  one(32.0764, 34.7848, 60, 12, VAR.SOLID, [232, 228, 218], 'Performing Arts Center');
+  one(32.0558, 34.7799, 90, 15, VAR.SOLID, [176, 172, 164], 'Central Bus Station');
+  one(32.0597, 34.7668, 40, 100, VAR.PIERS, [92, 122, 142], 'Neve Tzedek Tower');
+  one(32.0879, 34.7972, 35, 100, VAR.GLASS, [82, 112, 124], 'W Tower'); one(32.0875, 34.7977, 35, 100, VAR.GLASS, [82, 112, 124], 'W Prime');
+  one(32.0850, 34.8017, 40, 100, VAR.GLASS, [70, 110, 150], 'Sapir Tower'); one(32.0845, 34.7995, 40, 100, VAR.GLASS, [84, 128, 168], 'Leonardo City Tower');
+  one(32.0839, 34.8022, 35, 70, VAR.FRAME, [70, 96, 120], 'Diamond Tower', { wrap: false });
+  for (const [la, lo] of [[32.0738, 34.7858], [32.0742, 34.7858]]) one(la, lo, 28, 100, VAR.BANDS, [238, 238, 236], 'Da Vinci Towers');
+  for (const [la, lo] of [[32.0726, 34.7857], [32.0721, 34.7857], [32.0717, 34.7857]]) one(la, lo, 24, 120, VAR.GLASS, [88, 114, 130], 'BSR Sarona');
+  for (const [la, lo] of [[32.0802, 34.7965], [32.0799, 34.7963]]) one(la, lo, 24, 100, VAR.BANDS, [236, 234, 228], 'Youth Towers');
+  one(32.0639, 34.7799, 35, 90, VAR.GLASS, [62, 92, 122], 'Levinstein Tower');
+  one(32.0618, 34.7706, 35, 80, VAR.CONCRETE, [206, 200, 188], 'Discount Bank Tower', { wrap: false });
+  one(32.0634, 34.7693, 30, 80, VAR.GLASS, [96, 84, 72], 'Africa Israel Tower');
+  one(32.0631, 34.7689, 30, 90, VAR.GLASS, [72, 86, 98], 'Rothschild 1');
+  one(32.0645, 34.7703, 35, 40, VAR.GLASS, [92, 132, 152], 'Tel Aviv Stock Exchange');
+  one(32.0826, 34.7800, 35, 70, VAR.BANDS, [226, 218, 198], 'Gan HaIr Tower');
+  one(32.0786, 34.7870, 35, 70, VAR.GLASS, [74, 100, 118], 'Museum Tower');
+  one(32.0617, 34.7882, 35, 110, VAR.GLASS, [70, 104, 132], 'Adgar 360');
+  for (const b of near(32.0520, 34.7605, 160, 20).slice(0, 3)) if (!b.lm) dress(b, VAR.SOLID, [228, 230, 232], 'Bloomfield Stadium');
+  // buildings whose surveyed height is that of a tower on top of a lower body
+  const lower = (b, frac, tint, name) => { b.lm = name; b.vols = [{ pts: b.pts, y0: 0, y1: Math.max(4, b.h * frac), variant: VAR.SOLID, tint, wrap: true }]; lmLog.push({ name, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: 1 }); };
+  const edgePt = (b, dx, dy, k) => { let best = b.pts[0], bs = -1e9; for (const q of b.pts) { const sc = (q[0] - b.cx) * dx + (q[1] - b.cy) * dy; if (sc > bs) { bs = sc; best = q; } } return [b.cx + (best[0] - b.cx) * k, b.cy + (best[1] - b.cy) * k]; };
+  for (const b of near(32.1055, 34.7789, 40, 120).slice(0, 1)) { b.lm = 'Reading chimney'; b.vols = []; lmExtras.push({ kind: 'chimney', x: b.cx, y: b.cy, h: b.h }); lmLog.push({ name: b.lm, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: 0 }); }
+  for (const b of near(32.0550, 34.7555, 25, 25).slice(0, 1)) { b.lm = 'Jaffa Clock Tower'; b.vols = [{ pts: b.pts, y0: 0, y1: b.h - 5, variant: VAR.SOLID, tint: [218, 200, 164], wrap: true }]; lmExtras.push({ kind: 'spire', x: b.cx, y: b.cy, h: b.h - 5, r: Math.sqrt(Math.abs(signedArea(b.pts))) * 0.62, rise: 6, color: 0x8e9a8a }); lmLog.push({ name: b.lm, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: 1 }); }
+  for (const b of near(32.0549, 34.7522, 30, 30).slice(0, 1)) { const hh = b.h; lower(b, 0.42, [216, 152, 122], "St Peter's Church"); const [x, y] = edgePt(b, -1, 0, 0.7); lmExtras.push({ kind: 'belltower', x, y, h: hh, w: 6.5, color: 0xd89a7c }); }
+  for (const b of near(32.0663, 34.7633, 30, 25).slice(0, 1)) { const hh = b.h; lower(b, 0.34, [234, 226, 208], 'Hassan Bek Mosque'); const [x, y] = edgePt(b, -0.7, 0.7, 0.85); lmExtras.push({ kind: 'minaret', x, y, h: hh }); }
+  { const [x, y] = at(32.07792, 34.77417); lmExtras.push({ kind: 'fountain', x, y }); } // Dizengoff Square
+  { const [x, y] = at(32.1035, 34.7771); lmExtras.push({ kind: 'lighthouse', x, y, h: 17 }); } // Reading lighthouse
+  // Tel Aviv Port: the big sheds become hangars with pitched roofs; the carousel gets its tent
+  const PORT = [-2175, -1742, 775, 1580];
+  for (const b of B.list) {
+    if (!b.pts || b.lm || b.cx < PORT[0] || b.cx > PORT[1] || b.cy < PORT[2] || b.cy > PORT[3]) continue;
+    const A = Math.abs(signedArea(b.pts)); if (A < 220 || b.h > 18 || b.h < 3) continue;
+    const hw = Math.min(b.h, 9); b.lm = 'Port hangar'; b.vols = [{ pts: b.pts, y0: 0, y1: hw, variant: VAR.SOLID, tint: [233, 231, 225], wrap: true }];
+    lmExtras.push({ kind: 'gable', pts: b.pts, h: hw, seed: (b.i * 0.6180339) % 1 });
+  }
+  { const [x, y] = at(32.0991, 34.7733); for (const b of near(32.0991, 34.7733, 18, 0).slice(0, 1)) { b.lm = 'Carousel'; b.vols = []; } lmExtras.push({ kind: 'carousel', x, y }); }
 }
 function buildBuildingTile(t) {
   let nv = 0, ni = 0; const all = [];
@@ -873,6 +940,23 @@ function buildBuildingTile(t) {
   const m = new THREE.Mesh(g, facadeMat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depthMat;
   m.userData = { kind: 'building', tile: t, starts }; scene.add(m); t.meshes.push(m);
 }
+// Tel Aviv Port: the plaza and pier areas are one continuous wooden deck
+{
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d');
+  for (let i = 0; i < 16; i++) { const v = 0.86 + 0.14 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1); x.fillStyle = `rgb(${Math.round(186 * v)},${Math.round(142 * v)},${Math.round(98 * v)})`; x.fillRect(0, i * 16, 256, 16); x.fillStyle = 'rgba(70,45,25,.55)'; x.fillRect(0, i * 16, 256, 1.5); }
+  for (let j = 0; j < 40; j++) { x.fillStyle = 'rgba(70,45,25,.45)'; x.fillRect((j * 97) % 256, Math.floor((j * 53) % 16) * 16, 1.5, 16); }
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(1 / 5, 1 / 5); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const gs = [];
+  for (const a of D.areas) {
+    if (a.k !== 'plaza' && a.k !== 'pier') continue; const o = a.r[0]; let cx = 0, cy = 0; for (let i = 0; i < o.length; i += 2) { cx += o[i]; cy += o[i + 1]; } cx /= o.length / 2; cy /= o.length / 2;
+    if (cx < -2175 || cx > -1760 || cy < 775 || cy > 1580) continue;
+    const ring = (f) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push(new THREE.Vector2(f[i], f[i + 1])); return p; };
+    const sh = new THREE.Shape(ring(o)); for (const h of a.r.slice(1)) sh.holes.push(new THREE.Path(ring(h)));
+    const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); gs.push(g);
+  }
+  if (gs.length) { const g = mergeGeometries(gs); const n = new Float32Array(g.attributes.position.count * 3); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide })); m.receiveShadow = true; m.userData.kind = 'area'; flatLayer(m, 0.105); scene.add(m); M.counts.deckAreas = gs.length; }
+}
 // landmark extras that are not extrusions
 for (const e of lmExtras) {
   if (e.kind === 'helipad') { // the round landing pad on a mast above the Matcal Tower
@@ -880,6 +964,48 @@ for (const e of lmExtras) {
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 12, 16), white); stem.position.set(e.x, e.h + 6, -e.y);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(15, 11, 2.6, 28), white); disc.position.set(e.x, e.h + 13.3, -e.y);
     stem.castShadow = disc.castShadow = true; scene.add(stem, disc);
+  }
+  const solid = (color) => new THREE.MeshLambertMaterial({ color });
+  const put = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, -z); o.castShadow = true; scene.add(o); return o; };
+  if (e.kind === 'chimney') { // Reading power station: white stack, red bands towards the top, dark cap
+    const R0 = 6.2, R1 = 4.2, rAt = (k) => R0 + (R1 - R0) * k, seg = (k0, k1, c) => put(new THREE.CylinderGeometry(rAt(k1), rAt(k0), e.h * (k1 - k0), 20), solid(c), e.x, e.h * (k0 + k1) / 2, e.y);
+    seg(0, 0.66, 0xe9e7e1); let k = 0.66; for (const c of [0xc8473a, 0xe9e7e1, 0xc8473a, 0xe9e7e1, 0xc8473a]) { seg(k, k + 0.062, c); k += 0.062; } seg(k, 1, 0x4a4a4c);
+  }
+  if (e.kind === 'spire') { const g = new THREE.ConeGeometry(e.r, e.rise, 4); g.rotateY(Math.PI / 4); put(g, solid(e.color), e.x, e.h + e.rise / 2, e.y); }
+  if (e.kind === 'belltower') { // square campanile with a belfry and a short spire
+    put(new THREE.BoxGeometry(e.w, e.h * 0.8, e.w), solid(e.color), e.x, e.h * 0.4, e.y);
+    put(new THREE.BoxGeometry(e.w * 0.8, e.h * 0.12, e.w * 0.8), solid(0xe9d8c4), e.x, e.h * 0.86, e.y);
+    const g = new THREE.ConeGeometry(e.w * 0.5, e.h * 0.1, 8); put(g, solid(0x8a9a8c), e.x, e.h * 0.97, e.y);
+  }
+  if (e.kind === 'minaret') { // slim stone shaft, a balcony ring, a pointed cap
+    put(new THREE.CylinderGeometry(1.5, 1.9, e.h * 0.84, 10), solid(0xeae2d0), e.x, e.h * 0.42, e.y);
+    put(new THREE.CylinderGeometry(2.6, 2.2, 1.2, 12), solid(0xe0d8c6), e.x, e.h * 0.66, e.y);
+    put(new THREE.ConeGeometry(1.7, e.h * 0.16, 10), solid(0x7f8f8a), e.x, e.h * 0.92, e.y);
+  }
+  if (e.kind === 'lighthouse') { put(new THREE.CylinderGeometry(1.6, 2.4, e.h, 10), solid(0xf0efea), e.x, e.h / 2, e.y); put(new THREE.CylinderGeometry(1.9, 1.9, 2.2, 10), solid(0x2f3a44), e.x, e.h + 1.1, e.y); put(new THREE.ConeGeometry(2.1, 1.8, 10), solid(0xc8473a), e.x, e.h + 3.1, e.y); }
+  if (e.kind === 'fountain') { // Dizengoff Square: a round basin and the stacked, coloured rings of the kinetic fountain
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.9, 32), solid(0xd9d6cd)); basin.position.set(e.x, 0.45, -e.y); scene.add(basin);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 0.2, 32), new THREE.MeshPhongMaterial({ color: 0x4fa6c8, shininess: 80 })); water.position.set(e.x, 0.95, -e.y); scene.add(water);
+    [[4.6, 0xd8423a], [3.9, 0xf0a030], [3.2, 0xf0d840], [2.5, 0x4fae5a], [1.8, 0x3f7fd0], [1.1, 0x8a4fb8]].forEach(([r, c], i) => put(new THREE.CylinderGeometry(r, r, 0.75, 24), solid(c), e.x, 1.6 + i * 0.8, e.y));
+  }
+  if (e.kind === 'carousel') { // striped tent roof on a low drum
+    put(new THREE.CylinderGeometry(6.4, 6.4, 3.2, 16), solid(0xf3efe6), e.x, 1.6, e.y);
+    const g = new THREE.ConeGeometry(7.6, 4.2, 16, 1, true).toNonIndexed(), n = g.attributes.position.count, col = new Float32Array(n * 3), red = new THREE.Color(0xd23c3c), wht = new THREE.Color(0xf7f4ee);
+    for (let i = 0; i < n; i++) { const c = Math.floor(i / 6) % 2 ? red : wht; col.set([c.r, c.g, c.b], i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+    put(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), e.x, 3.2 + 2.1, e.y);
+  }
+  if (e.kind === 'gable') { // a low pitched roof over the footprint's bounding box, ridge along the long side
+    let cx = 0, cy = 0; for (const q of e.pts) { cx += q[0]; cy += q[1]; } cx /= e.pts.length; cy /= e.pts.length;
+    let sxx = 0, sxy = 0, syy = 0; for (const q of e.pts) { const dx = q[0] - cx, dy = q[1] - cy; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(th), uy = Math.sin(th);
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const q of e.pts) { const dx = q[0] - cx, dy = q[1] - cy, u = dx * ux + dy * uy, v = -dx * uy + dy * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    u0 -= 0.5; u1 += 0.5; v0 -= 0.5; v1 += 0.5; const vm = (v0 + v1) / 2, rise = Math.min(3.4, (v1 - v0) * 0.2);
+    const P = (u, v, y) => [cx + u * ux - v * uy, y, -(cy + u * uy + v * ux)];
+    const A = P(u0, v0, e.h), Bq = P(u1, v0, e.h), C = P(u1, v1, e.h), Dq = P(u0, v1, e.h), R1 = P(u0, vm, e.h + rise), R2 = P(u1, vm, e.h + rise);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...A, ...Bq, ...R2, ...A, ...R2, ...R1, ...C, ...Dq, ...R1, ...C, ...R1, ...R2, ...A, ...R1, ...Dq, ...Bq, ...C, ...R2], 3)); g.computeVertexNormals();
+    const tone = e.seed < 0.6 ? 0xdfe1e2 : e.seed < 0.85 ? 0xc9ccce : 0xb9c4c8;
+    const o = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: tone, side: THREE.DoubleSide })); o.castShadow = true; scene.add(o);
   }
   if (e.kind === 'mast') { // a slender concrete communications mast with antenna drums
     const conc = new THREE.MeshLambertMaterial({ color: 0xcfcbc2 }), red = new THREE.MeshLambertMaterial({ color: 0xc9473c });
@@ -1488,6 +1614,101 @@ function laneGeom(e) { // lanes in the bus's direction, lane width, and offset o
   if (ed[e]) { const lw = w / L; return { perDir: L, laneW: lw, right: w / 2 - lw / 2 }; }
   const per = Math.max(1, Math.floor(L / 2)), lw = w / 2 / per; return { perDir: per, laneW: lw, right: w / 2 - lw / 2 };
 }
+// ------------------------------------------------------------------ places: marinas, beaches, tiled roofs, the park lakes, the big wheel
+{
+  const o3 = new THREE.Object3D(), flat = (g, c) => colored(g.index ? g.toNonIndexed() : g, c);
+  const seaRing = (D.areas.find((a) => a.k === 'sea') || { r: [[]] }).r[0];
+  const inFlat = (x, y, r) => { let c = false; const n = r.length / 2; for (let i = 0, j = n - 1; i < n; j = i++) { const xi = r[i * 2], yi = r[i * 2 + 1], xj = r[j * 2], yj = r[j * 2 + 1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const ringInfo = (r) => { const n = r.length / 2; let cx = 0, cy = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, A = 0; for (let i = 0; i < n; i++) { const x = r[i * 2], y = r[i * 2 + 1], j = (i + 1) % n; cx += x; cy += y; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); A += x * r[j * 2 + 1] - r[j * 2] * y; } return { n, cx: cx / n, cy: cy / n, x0, x1, y0, y1, A: Math.abs(A) / 2 }; };
+  const axisOf = (pts) => { let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length; let sxx = 0, sxy = 0, syy = 0; for (const q of pts) { const dx = q[0] - cx, dy = q[1] - cy; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; } const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(th), uy = Math.sin(th); let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const q of pts) { const dx = q[0] - cx, dy = q[1] - cy, u = dx * ux + dy * uy, v = -dx * uy + dy * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); } return { cx, cy, ux, uy, th, u0, u1, v0, v1 }; };
+  const hash = (i) => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const inst = (geo, mat, list, colours) => { if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([x, y, z, yaw, sc], i) => { o3.position.set(x, y, -z); o3.rotation.set(0, yaw, 0); o3.scale.set(sc, sc, sc); o3.updateMatrix(); m.setMatrixAt(i, o3.matrix); if (colours) m.setColorAt(i, colours[i]); }); m.castShadow = true; m.frustumCulled = false; scene.add(m); return m; };
+
+  // ---- boats: yachts in rows in Tel Aviv Marina, fishing boats in Jaffa Port, rowing boats on the park lakes
+  const hullShape = new THREE.Shape([[-3.6, -1.1], [1.8, -1.1], [3.8, 0], [1.8, 1.1], [-3.6, 1.1]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const hull = (c) => { const g = new THREE.ExtrudeGeometry(hullShape, { depth: 1.0, bevelEnabled: false }); g.rotateX(-Math.PI / 2); return flat(g, c); };
+  const box = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y, z); return flat(g, c); };
+  const cyl = (r0, r1, h, x, y, z, c) => { const g = new THREE.CylinderGeometry(r0, r1, h, 6); g.translate(x, y, z); return flat(g, c); };
+  const sailGeo = mergeGeometries([hull(0xf4f4f1), box(2.0, 0.7, 1.3, -0.8, 1.35, 0, 0xe3e6e8), cyl(0.06, 0.09, 9.5, 0.5, 5.7, 0, 0xb9bcc0), box(3.2, 0.14, 0.14, -1.1, 2.3, 0, 0x2f5f9a)]);
+  const motorGeo = mergeGeometries([hull(0xf1f1ee), box(2.8, 1.1, 1.6, -0.9, 1.55, 0, 0xdfe3e6), box(1.2, 0.5, 1.5, 0.9, 1.25, 0, 0x3a4652)]);
+  const rowGeo = mergeGeometries([hull(0xd8c9a8), box(0.3, 0.25, 1.9, -0.6, 1.05, 0, 0x8a6a48)]);
+  const sails = [], motors = [], rows = [], planks = [];
+  for (const a of D.areas) {
+    if (a.k !== 'water') continue; const r = a.r[0], I = ringInfo(r);
+    if (a.n.includes('מרינה')) { // finger piers every 17 m across the basin, boats moored on both sides
+      const pts = []; for (let i = 0; i < r.length; i += 2) pts.push([r[i], r[i + 1]]); const X = axisOf(pts); let k = 0;
+      for (let v = X.v0 + 9; v < X.v1 - 6; v += 17) for (let u = X.u0 + 6; u < X.u1 - 6; u += 4.6) { const jx = X.cx + u * X.ux - v * X.uy, jy = X.cy + u * X.uy + v * X.ux; if (inFlat(jx, jy, r)) planks.push([jx, 0.18, jy, X.th, 1]); }
+      for (let v = X.v0 + 9; v < X.v1 - 6; v += 17) for (let u = X.u0 + 6; u < X.u1 - 6; u += 4.6) for (const sd of [-1, 1]) {
+        k++; const vv = v + sd * 5.2, x = X.cx + u * X.ux - vv * X.uy, y = X.cy + u * X.uy + vv * X.ux; if (!inFlat(x, y, r) || hash(k) > 0.72) continue;
+        (hash(k + 0.5) < 0.62 ? sails : motors).push([x, 0.12, y, X.th + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), 0.85 + hash(k + 0.2) * 0.5]);
+      }
+    } else if (I.A > 5000 && I.A < 120000 && I.A / ((I.x1 - I.x0) * (I.y1 - I.y0)) > 0.3) { // a lake: a few rowing boats
+      for (let k = 0, placed = 0; k < 60 && placed < 7; k++) { const x = I.x0 + hash(I.cx + k) * (I.x1 - I.x0), y = I.y0 + hash(I.cy + k * 1.7) * (I.y1 - I.y0); if (inFlat(x, y, r)) { rows.push([x, 0.1, y, hash(k * 3.3) * 6.28, 0.5]); placed++; } }
+    }
+  }
+  const jaffaPier = D.areas.filter((a) => a.k === 'pier').map((a) => ({ r: a.r[0], I: ringInfo(a.r[0]) })).filter((q) => q.I.cx > -4300 && q.I.cx < -4050 && q.I.cy > -4050 && q.I.cy < -3500).sort((p, q) => q.I.A - p.I.A)[0];
+  const eastOfPier = (x, y) => { if (!jaffaPier) return true; const r = jaffaPier.r, n = r.length / 2; let mx = -1e9; for (let i = 0, j = n - 1; i < n; j = i++) { const yi = r[i * 2 + 1], yj = r[j * 2 + 1]; if ((yi > y) !== (yj > y)) mx = Math.max(mx, r[i * 2] + ((y - yi) / (yj - yi)) * (r[j * 2] - r[i * 2])); } return mx > -1e8 && x > mx + 4; };
+  for (let ix = 0; ix < 22; ix++) for (let iy = 0; iy < 34; iy++) { // Jaffa Port: the basin behind the breakwater
+    const x = -4215 + ix * 6.5 + hash(ix * 31 + iy) * 2, y = -3990 + iy * 12.5 + hash(ix + iy * 17) * 3, k = ix * 100 + iy;
+    if (hash(k) > 0.4 || !inFlat(x, y, seaRing) || !eastOfPier(x, y) || roadGap(x, y) < 6 || underBuilding(x, y)) continue;
+    (hash(k + 0.5) < 0.35 ? sails : motors).push([x, 0.12, y, Math.PI / 2 + (hash(k + 0.9) - 0.5) * 0.5, 0.7 + hash(k + 0.2) * 0.4]);
+  }
+  inst(sailGeo, treeMat, sails); inst(motorGeo, treeMat, motors); inst(rowGeo, treeMat, rows);
+  inst(new THREE.BoxGeometry(4.7, 0.3, 1.8), new THREE.MeshLambertMaterial({ color: 0xb89466 }), planks); // the jetties the boats are moored to
+
+  // ---- beaches: parasols in clusters on the sand, a lifeguard tower on each named beach
+  const umbGeo = mergeGeometries([cyl(0.05, 0.05, 2.2, 0, 1.1, 0, 0xcfd2d4), (() => { const g = new THREE.ConeGeometry(1.7, 0.7, 8); g.translate(0, 2.45, 0); return flat(g, 0xffffff); })()]);
+  const hutGeo = mergeGeometries([box(0.18, 2.6, 0.18, -1.2, 1.3, -1.2, 0xd8d3c6), box(0.18, 2.6, 0.18, 1.2, 1.3, -1.2, 0xd8d3c6), box(0.18, 2.6, 0.18, -1.2, 1.3, 1.2, 0xd8d3c6), box(0.18, 2.6, 0.18, 1.2, 1.3, 1.2, 0xd8d3c6), box(3.2, 0.2, 3.2, 0, 2.7, 0, 0xcfc8b8), box(2.6, 2.0, 2.6, 0, 3.8, 0, 0xf3f1ea), box(3.4, 0.25, 3.4, 0, 4.95, 0, 0x2f6fb0)]);
+  const umbs = [], ucol = [], huts = [], PAL = [0xffffff, 0xffffff, 0x2f7fc8, 0xf2c744, 0xe2574c, 0x4fb0a8].map((c) => new THREE.Color(c));
+  const onSand = (x, y, r) => inFlat(x, y, r) && !inFlat(x, y, seaRing) && !underBuilding(x, y) && roadGap(x, y) > 3;
+  for (const a of D.areas) {
+    if (a.k !== 'beach' || a.r[0].length < 16) continue; const r = a.r[0], I = ringInfo(r); if (I.A < 1500) continue; // the coarse municipal zones (a handful of corners) are skipped
+    for (let x = I.x0; x < I.x1; x += 6.5) for (let y = I.y0; y < I.y1; y += 6.5) {
+      if (umbs.length > 4500) break; const k = Math.round(x * 7 + y * 131);
+      if (hash(Math.floor(x / 42) * 13 + Math.floor(y / 42) * 7) > 0.55 || hash(k) > 0.5) continue; // clusters, with gaps
+      const px = x + hash(k + 1) * 2.5, py = y + hash(k + 2) * 2.5; if (!onSand(px, py, r)) continue;
+      umbs.push([px, 0, py, 0, 0.9 + hash(k + 3) * 0.25]); ucol.push(PAL[Math.floor(hash(Math.floor(x / 42) + Math.floor(y / 42) * 3) * PAL.length)]);
+    }
+    if (a.n && I.A > 4000) for (let k = 0; k < 40; k++) { const px = I.cx + (hash(I.cx + k) - 0.5) * (I.x1 - I.x0) * 0.5, py = I.cy + (hash(I.cy + k) - 0.5) * (I.y1 - I.y0) * 0.5; if (onSand(px, py, r)) { huts.push([px, 0, py, Math.PI / 2, 1]); break; } }
+  }
+  inst(umbGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), umbs, ucol); inst(hutGeo, treeMat, huts);
+
+  // ---- tiled hip roofs on small pre-1931 houses (Neve Tzedek, Jaffa, the Templer houses of Sarona)
+  const rp = [], rc = [], tile = new THREE.Color(); let nRoofs = 0, nCand = 0;
+  const addHip = (b, minFill) => {
+    if (!b.pts || b.lm || b.vols || b.roofed || b.pts.length > 16 || b.h > 16 || b.h < 3) return;
+    const A = Math.abs(signedArea(b.pts)); if (A < 30 || A > 900) return;
+    const X = axisOf(b.pts), du = X.u1 - X.u0, dv = X.v1 - X.v0; if (A / (du * dv) < minFill) return; // only near-rectangles
+    let { ux, uy, u0, u1, v0, v1 } = X; if (dv > du) { [ux, uy] = [-uy, ux]; [u0, u1, v0, v1] = [v0, v1, -X.u1, -X.u0]; }
+    u0 -= 0.35; u1 += 0.35; v0 -= 0.35; v1 += 0.35; const hv = (v1 - v0) / 2, vm = (v0 + v1) / 2, y0 = b.h - 0.05, rise = Math.min(3.0, hv * 0.55), ru = Math.min(hv, (u1 - u0) / 2 - 0.2);
+    const P = (u, v, y) => [X.cx + u * ux - v * uy, y, -(X.cy + u * uy + v * ux)];
+    const a = P(u0, v0, y0), c = P(u1, v0, y0), d = P(u1, v1, y0), e = P(u0, v1, y0), r1 = P(u0 + ru, vm, y0 + rise), r2 = P(u1 - ru, vm, y0 + rise);
+    tile.setHSL(0.035 + hash(b.i + 0.3) * 0.02, 0.5 + hash(b.i + 0.6) * 0.12, 0.42 + hash(b.i + 0.9) * 0.1);
+    for (const q of [a, c, r2, a, r2, r1, d, e, r1, d, r1, r2, e, a, r1, c, d, r2]) { rp.push(q[0], q[1], q[2]); rc.push(tile.r, tile.g, tile.b); }
+    b.roofed = true; nRoofs++;
+  };
+  for (const [x, y] of D.roofs) { // buildings OpenStreetMap tags with a pitched roof
+    let host = null; for (const b of bgrid.get(Math.floor(x / BCELL) * 100003 + Math.floor(y / BCELL)) || []) if (x >= b.bb[0] && x <= b.bb[2] && y >= b.bb[1] && y <= b.bb[3] && inPolyPt(x, y, b.pts)) { host = b; break; }
+    if (host) { nCand++; addHip(host, 0.6); }
+  }
+  for (const b of B.list) if (b.style === 1 && hash(b.i) < 0.85) addHip(b, 0.68); // and most small pre-1931 houses
+  if (nRoofs) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); m.castShadow = true; m.frustumCulled = false; scene.add(m); }
+
+  const treeNearSafe = (x, y) => { for (let dx = -12; dx <= 12; dx += 6) for (let dy = -12; dy <= 12; dy += 6) if (underBuilding(x + dx, y + dy)) return true; return false; }; // room for the wheel's footprint
+  // ---- the big wheel at Luna Park
+  const lp = D.areas.find((a) => a.n === 'לונה פארק');
+  if (lp) { const I = ringInfo(lp.r[0]); for (let k = 0; k < 80 && (underBuilding(I.cx, I.cy) || treeNearSafe(I.cx, I.cy)); k++) { I.cx += (hash(k) - 0.5) * 30; I.cy += (hash(k + 0.5) - 0.5) * 30; }
+    const R = 23, cy = R + 5, steel = new THREE.MeshLambertMaterial({ color: 0xe6e8ea }), G = new THREE.Group(); G.position.set(I.cx, 0, -I.cy); G.rotation.y = 0.5;
+    const add = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = true; G.add(o); return o; };
+    add(new THREE.TorusGeometry(R, 0.45, 6, 48), steel).position.y = cy; add(new THREE.TorusGeometry(R * 0.55, 0.25, 6, 36), steel).position.y = cy;
+    for (let i = 0; i < 12; i++) { const s = add(new THREE.CylinderGeometry(0.16, 0.16, R * 2, 5), steel); s.position.y = cy; s.rotation.z = (i / 12) * Math.PI; }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const leg = add(new THREE.CylinderGeometry(0.4, 0.55, cy * 1.06, 6), steel); leg.position.set(sx * 6.5, cy / 2, sz * 2.2); leg.rotation.z = -sx * 0.25; }
+    const cols = [0xe2574c, 0xf2c744, 0x2f7fc8, 0x4fb06a];
+    for (let i = 0; i < 20; i++) { const a2 = (i / 20) * Math.PI * 2, gd = add(new THREE.BoxGeometry(1.9, 1.9, 1.5), new THREE.MeshLambertMaterial({ color: cols[i % 4] })); gd.position.set(Math.cos(a2) * R, cy + Math.sin(a2) * R - 1.4, 0); }
+    scene.add(G); }
+  M.counts.boats = sails.length + motors.length + rows.length; M.counts.umbrellas = umbs.length; M.counts.lifeguardHuts = huts.length; M.counts.tiledRoofs = nRoofs; M.counts.tiledRoofCandidates = nCand; M.counts.roofSamples = [0.2, 0.5, 0.8].map((k) => { const i = Math.floor((rp.length / 54) * k) * 54; return [Math.round(rp[i]), Math.round(-rp[i + 2])]; });
+}
 const TCELL = 8, tgrid = new Map();
 for (const t of tiles.values()) for (const tr of t.trees) { const k = Math.floor(tr[0] / TCELL) * 100003 + Math.floor(tr[1] / TCELL); let a = tgrid.get(k); if (!a) tgrid.set(k, (a = [])); a.push(tr); }
 function roadGap(x, y) { // metres from a point to the nearest asphalt edge, looking up to ~16 m around (negative = on the asphalt)
@@ -2059,7 +2280,7 @@ function showBuilding(b) {
     const name = b.name ? M.names[b.name - 1] : '', addrHe = ADDR[b.i] ? M.addresses[ADDR[b.i] - 1] : '', addr = addrTxt(addrHe);
     const streetHe = addrHe ? addrHe.split(',')[0].replace(/\s+\d+\S*$/, '') : nearestStreet(b.cx, b.cy), street = isEn() ? (M.streetEnByHe[streetHe] || streetHe) : streetHe;
     const src = b.flags & 32 ? t('srcManual') : b.flags & 8 ? (b.flags & 16 ? t('srcOsmEst') : t('srcOsm')) : (b.flags & 16 ? t('srcEst') : t('srcSurvey'));
-    const title = name && name !== '<Null>' ? name : addr || (street ? t('buildingOn', { s: street }) : t('styles')[b.style]);
+    const title = name && name !== '<Null>' ? name : (b.lm && b.lm !== 'Port hangar' ? b.lm : '') || addr || (street ? t('buildingOn', { s: street }) : t('styles')[b.style]);
     return `<div class="t" dir="auto">${esc(title)}</div>${addr && title !== addr ? row(t('address'), esc(addr)) : ''}${street ? row(t('street'), esc(street)) : ''}${row(t('type'), b.flags & 2 ? t('publicB') : t('styles')[b.style])}${row(t('year'), b.year || '–')}${row(t('floors'), b.floors)}${row(t('height'), `${b.h.toFixed(1)} ${t('m')}`)}${row(t('hsrc'), src, b.flags & 16 ? 'est' : '')}${b.flags & 1 ? row(t('ground'), t('pilotis')) : ''}`;
   });
 }
@@ -2360,7 +2581,7 @@ function audit(sec = 30, every = 2) {
   });
   R0.worstOff = +R0.worstOff.toFixed(2); return R0;
 }
-window.__city = { lmLog, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
+window.__city = { lmLog, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
 </script>
 
 </html>

@@ -1,4 +1,4 @@
-"""Build parts.json: OSM 3D building parts (building:part) for Tel Aviv.
+"""Build parts.json (OSM 3D building parts) and roofs.json (buildings with a pitched roof) for Tel Aviv.
 
 Usage: build_parts.py <osm_tlv.json> <out dir>
 Each part: [y0, y1, r, g, b, glass, roof, x0, y0, x1, y1, ...] in local metres (same origin as build_city.py).
@@ -73,5 +73,17 @@ for b in json.load(open(SRC))['osm_buildings']:
         flat += [round((lon - LON0) * KX, 1), round((lat - LAT0) * KY, 1)]
     out.append([round(y0, 1), round(y1, 1), r, g, bl, glass, roof] + flat)
 json.dump(out, open(os.path.join(OUT, 'parts.json'), 'w'), separators=(',', ':'))
+# pitched roofs: centre points of buildings tagged with a sloped roof shape (the page puts a tiled roof on the surveyed building there)
+roofs = []
+for b in json.load(open(SRC))['osm_buildings']:
+    t = b['tags']
+    if t.get('roof:shape') not in ('hipped', 'gabled', 'pyramidal', 'half-hipped', 'gabled_row') or 'building:part' in t and 'building' not in t:
+        continue
+    c = b['c']
+    lon, lat = sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)
+    if W <= lon <= E and S <= lat <= N:
+        roofs.append([round((lon - LON0) * KX, 1), round((lat - LAT0) * KY, 1), 1 if t.get('roof:shape') == 'pyramidal' else 0])
+json.dump(roofs, open(os.path.join(OUT, 'roofs.json'), 'w'), separators=(',', ':'))
+print('pitched roofs', len(roofs))
 print('parts', len(out), 'skipped (no height)', skipped, 'coloured', sum(1 for p in out if p[2]), 'glass', sum(1 for p in out if p[5]),
       'size', os.path.getsize(os.path.join(OUT, 'parts.json')))

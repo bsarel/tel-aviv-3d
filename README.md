@@ -8,7 +8,11 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
 
 - **Buildings.** Every building in the municipality's open GIS layer (45,490), each with its measured height (2019 survey), floor count and year built. Facades follow the building's era: early eclectic, International Style (White City), early statehood, 1970s–90s, contemporary, and high-rise glass. Buildings around the city edge come from OpenStreetMap.
   - **3D parts.** Where OpenStreetMap volunteers modelled a building in parts (stepped towers, drums, wings, with colours), those parts replace the single block. The measured municipal height still sets the scale.
-  - **Landmarks.** Buildings people recognise get their real facade, drawn in code from photographs: the white window grid of the Azrieli towers, the diagrid of Landmark TLV, the banded Shalom Meir Tower and ToHa, the framed Matcal Tower with its landing pad, the Marganit mast, Azrieli Sarona, Meier on Rothschild, Moshe Aviv, Electra and the Alon towers.
+  - **Landmarks.** Buildings people recognise get their real facade, drawn in code from photographs: the white window grid of the Azrieli towers, the diagrid of Landmark TLV, the banded Shalom Meir Tower and ToHa, the framed Matcal Tower with its landing pad, the Marganit mast, Azrieli Sarona, Meier on Rothschild, Moshe Aviv, Electra and the Alon towers. Also the concrete grid of City Hall, Habima and the Culture Palace, the Reading chimney and lighthouse, Jaffa's clock tower, St Peter's Church and the Hassan Bek minaret, the Dizengoff Square fountain, and some twenty more towers.
+  - **Tel Aviv Port.** The wooden deck, the hangars with pitched roofs, the carousel and the breakwater.
+  - **The shore.** Yachts on jetties in Tel Aviv Marina, boats in Jaffa Port, parasols in clusters and a lifeguard tower on each named beach.
+  - **Old quarters.** Tiled hip roofs where OpenStreetMap tags a pitched roof, and on small pre-1931 houses.
+  - **Parks.** Rowing boats on the park lakes and the big wheel at Luna Park.
   - **Everyday buildings.** Roofs sit behind a parapet and vary in tone; plaster varies from building to building; post-war blocks and White City buildings have balcony bays; towers differ in glass tint and wall rhythm and end in a set-back plant floor.
 - **Streets and rail.** Streets with sidewalks, lane markings and crosswalks. Rail track, parks, beaches, the Yarkon and the sea.
 - **Trees.** 25,700 trees from the municipal tree survey, drawn by species. More trees are placed by rule along streets and in parks.
@@ -47,7 +51,7 @@ The scripts in `scripts/` rebuild the files from the sources:
 1. `gis_layer.py <layer> <dir> <page>` downloads a municipal layer in pages.
 2. `osm_extract.py <israel.osm.pbf> <out.json>` extracts Tel Aviv from the Israel OSM file. It needs `pip install osmium`.
 3. `build_city.py <src dir> <out dir>` writes `meta.json`, `areas.json` and the binary layers.
-5. `build_parts.py <osm_tlv.json> <out dir>` writes `parts.json` (OpenStreetMap 3D building parts).
+5. `build_parts.py <osm_tlv.json> <out dir>` writes `parts.json` (OpenStreetMap 3D building parts) and `roofs.json` (buildings tagged with a pitched roof).
 4. `build_transit.py <gtfs dir> <out dir>` writes `transit.json` (lines, route shapes and stops) from the unzipped MOT GTFS feed.
 
 The page loads the binary layers as base64 text (`*.b64.txt`).
