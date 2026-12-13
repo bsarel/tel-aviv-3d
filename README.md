@@ -13,14 +13,26 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
 - **Live buses.**
   - Real positions from the Ministry of Transport SIRI feed, via Open Bus. That feed runs 5–15 minutes behind real time.
   - Each bus is matched to the street network and follows the roads between GPS reports. It keeps to its lane, overtakes where the street has a free lane, and queues behind another bus where it doesn't.
-  - Buses wear approximate operator colours and a front LED sign showing the line number and destination.
-  - Click a bus to follow it.
+  - A vehicle is only ever drawn with its whole body on the asphalt, outside every building, clear of trees and clear of other vehicles. If no such position exists (a tunnel, a depot), it is not drawn.
+  - Each bus is joined to its GTFS line and follows the line's own route shape where the feed has one.
+  - Buses wear approximate operator colours and a front LED sign that alternates the destination in Hebrew and English. Line numbers float above every vehicle.
+  - Red Line light rail trains run on the rails and show as translucent in the tunnel section.
+  - Headlights and tail lights come on at dusk and night.
+  - Click a bus to follow it. The panel shows its next stops with estimated arrival times. `[` and `]` move to the previous or next bus on the same line.
+- **Search.** Lines, stops, addresses, streets, neighbourhoods and places, in Hebrew or English (`/` or Ctrl+K).
+- **Lines and stops.** A line view draws the route and all its live buses, and shows where they bunch. A stop panel lists the lines that serve it and the buses on the way, with estimated arrival times.
+- **Speed map.** Colours streets by the average bus speed measured during your visit.
+- **Time and weather.** The sun follows the real time of day ("now"), or pick day, dusk or night. Live weather from Open-Meteo, including rain.
+- **Hebrew and English.** The whole interface switches language and direction (RTL/LTR).
+- **Map tools.** Face north, my location with the nearest stops, a share link that keeps the view, a screenshot, a guided tour and keyboard shortcuts (`?`).
 
 ## Data sources and licences
 
-- Buildings, addresses, bus stops, gardens, beaches and the tree survey: [Tel Aviv-Yafo municipality open GIS data](https://opendatasource.tel-aviv.gov.il/), layers 513, 928, 956, 551, 968 and 628.
+- Buildings, addresses, bus stops, gardens, beaches and the tree survey: [Tel Aviv-Yafo municipality open GIS data](https://opendatasource.tel-aviv.gov.il/), layers 513, 928, 956, 551, 968, 628 and 940 (English street names).
 - Streets, rail, land cover and buildings outside the city: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The extract comes from [Geofabrik](https://download.geofabrik.de/).
 - Live bus positions and line names: Ministry of Transport SIRI and GTFS, served by the [Open Bus Stride API](https://open-bus-stride-api.hasadna.org.il/docs) of [The Public Knowledge Workshop](https://www.hasadna.org.il/).
+- Lines, stops and route shapes: the Ministry of Transport [GTFS feed](https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip).
+- Weather: [Open-Meteo](https://open-meteo.com/).
 - Rendering: [three.js](https://threejs.org/).
 
 Operator colours are approximations. No company logos are used.
@@ -32,5 +44,6 @@ The scripts in `scripts/` rebuild the files from the sources:
 1. `gis_layer.py <layer> <dir> <page>` downloads a municipal layer in pages.
 2. `osm_extract.py <israel.osm.pbf> <out.json>` extracts Tel Aviv from the Israel OSM file. It needs `pip install osmium`.
 3. `build_city.py <src dir> <out dir>` writes `meta.json`, `areas.json` and the binary layers.
+4. `build_transit.py <gtfs dir> <out dir>` writes `transit.json` (lines, route shapes and stops) from the unzipped MOT GTFS feed.
 
 The page loads the binary layers as base64 text (`*.b64.txt`).

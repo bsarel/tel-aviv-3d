@@ -34,9 +34,11 @@ class H(osmium.SimpleHandler):
             k = t['amenity']
         elif t.get('natural') == 'tree':
             k = 'tree'
+        elif t.get('place') in ('neighbourhood', 'suburb', 'quarter'):
+            k = 'place_' + t['place']
         if k:
             d = {'k': k, 'id': n.id, 'lon': round(n.location.lon, 7), 'lat': round(n.location.lat, 7)}
-            for tag in ('name', 'name:he', 'crossing', 'crossing_ref', 'station', 'subway', 'light_rail', 'genus', 'species', 'leaf_type'):
+            for tag in ('name', 'name:he', 'name:en', 'crossing', 'crossing_ref', 'station', 'subway', 'light_rail', 'genus', 'species', 'leaf_type'):
                 if tag in t:
                     d[tag] = t[tag]
             self.points.append(d)

@@ -3,7 +3,7 @@
 Inputs (in tlv/): b513/*.json (municipal buildings), l551 (gardens), l968 (beaches), l628b (trees), osm_tlv.json.
 Outputs (in out dir): meta.json, buildings.bin, roads.bin, graph.bin, trees.bin, areas.json, rails.json, points.bin
 """
-import json, glob, math, struct, sys, os, random, collections
+import json, glob, math, struct, sys, os, random, collections, re
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -273,6 +273,16 @@ for i, lst in per_bld.items():
 with open(f'{OUT}/addr.bin', 'wb') as fh:
     fh.write(struct.pack(f'<{len(addr_of)}H', *addr_of))
 print('addresses', len(addr_pts), 'buildings with address', len(per_bld))
+# every address point, compact, for search: [x, y, street index, house number]
+addr_streets, addr_si, addr_out = [], {}, []
+for x, y, lab in addr_pts:
+    m = re.match(r'^(.*\S)\s+(\d+\S*)$', lab)
+    if not m:
+        continue
+    st, hn = m.group(1), m.group(2)
+    if st not in addr_si:
+        addr_si[st] = len(addr_streets); addr_streets.append(st)
+    addr_out.append([round(x), round(y), addr_si[st], hn])
 
 # bus stops: municipal stops layer (956) with name and code, plus OSM stops that the city layer does not cover
 stops = []
@@ -311,6 +321,7 @@ DRIVE = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'
          'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link', 'road', 'bus_guideway'}
 street_names = []
 sn_idx = {}
+osm_en = {}
 roads_out = []
 for r in osm['roads']:
     t = r['tags']
@@ -337,6 +348,8 @@ for r in osm['roads']:
     if not lanes and hw in DRIVE:
         lanes = max(1, round(w / LANEW))
     name = t.get('name:he') or t.get('name') or ''
+    if name and t.get('name:en'):
+        osm_en.setdefault(name, t['name:en'])
     if name and name not in sn_idx:
         street_names.append(name)
         sn_idx[name] = len(street_names)
@@ -610,7 +623,22 @@ print('trees survey', n_survey, 'osm', n_osm_trees, 'generated', gen)
 def P(lon, lat):
     x, y = xy(lon, lat)
     return [round(x), round(y)]
-meta = dict(origin=[LON0, LAT0], k=[KX, KY], q=Q, half=[HALF_X, HALF_Y], names=names, streets=street_names, poiNames=poi_names, addresses=addresses, stops=stops, signs=signs,
+# English street names (municipal streets layer 940) and neighbourhood labels (OSM place nodes)
+st_en = {}
+for f in sorted(glob.glob(f'{SRC}/l940/*.json')):
+    for ft in json.load(open(f))['features']:
+        a = ft['attributes']
+        if a.get('t_rechov') and a.get('shem_angli'):
+            st_en.setdefault(a['t_rechov'].strip(), ' '.join(w.capitalize() for w in a['shem_angli'].strip().lower().split()))
+streets_en = [st_en.get(n) or osm_en.get(n, '') for n in street_names]
+hoods = []
+for p in osm['points']:
+    if p['k'].startswith('place_'):
+        x, y = xy(p['lon'], p['lat'])
+        if inbox(x, y):
+            hoods.append([round(x), round(y), p.get('name:he') or p.get('name') or '', p.get('name:en') or '', p['k'][6:]])
+print('streets with English', sum(1 for e in streets_en if e), 'of', len(streets_en), 'neighbourhoods', len(hoods))
+meta = dict(origin=[LON0, LAT0], k=[KX, KY], q=Q, half=[HALF_X, HALF_Y], names=names, streets=street_names, poiNames=poi_names, addresses=addresses, addrStreets=addr_streets, addrPts=addr_out, stops=stops, signs=signs, streetsEn=streets_en, streetEnByHe=st_en, hoods=hoods,
             pointKinds=PK, roadClasses=RCLS, species=SPECIES, rails=rails,
             counts=dict(buildings=len(buildings), municipal=n_mun, context=n_ctx,
                         measured=sum(1 for b in buildings if not b['flags'] & 16), measuredMunicipal=sum(1 for b in buildings[:n_mun] if not b['flags'] & 16),

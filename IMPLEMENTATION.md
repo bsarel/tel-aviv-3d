@@ -1,0 +1,101 @@
+# Implementation plan
+
+Working plan for the improvements listed in the product plan. Each task has a status:
+`todo`, `doing`, `done`, or `skipped` (with the reason). A feature ships only when real data supports it.
+
+## Data pipeline
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| GTFS: routes in Tel Aviv (short/long name, agency, type) | done | `scripts/build_transit.py`; Open Bus `line_ref` equals GTFS `route_id`. 1,440 of 1,443 live trips matched in testing |
+| GTFS: one shape per route, clipped to the city, simplified | done | routes without a shape (mostly trains) keep stop distances and use road routing |
+| GTFS: stops with code, Hebrew and English names, route order | done | English names from `translations.txt` |
+| English street names | done | municipal streets layer 940 (`shem_angli`), OSM `name:en` as fallback |
+| Neighbourhood names for map labels | done | OSM `place=neighbourhood/suburb/quarter` |
+| Search index (lines, stops, addresses, places) | done | built in the page from the loaded data; all 46,617 address points are searchable |
+
+## Vehicles
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Line-number labels above every vehicle (WebGL, constant size, declutter) | done | operator colour; clickable; a selected line keeps its labels at any distance |
+| Follow the GTFS shape of the trip when available | done | forward-only projection on the shape; road-graph routing as fallback |
+| Rubber-band correction instead of jumps | done | offset decays over a few seconds |
+| Fade/scale in and out at trip start and end | done | |
+| Light rail (Tevel) on the rails, ghosted underground | done | Red Line trains from the SIRI feed; translucent in the tunnel section |
+| Headlights and tail lights at night | done | glow sprites, shown at dusk and night |
+| LED sign alternates Hebrew and English | done | every 4.5 s |
+
+## Camera and follow
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Cinematic fly-to with an arc | done | |
+| Click another bus while following switches smoothly | done | |
+| Next / previous bus on the same line (`[` `]`) | done | |
+| URL keeps camera, followed vehicle, language, layers | done | `#c=x,y,dist,az,pol&f=vehicle&t=time&l=lang` |
+| Wider, higher follow camera for 33 m trains | done | |
+
+## Language
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Hebrew and English UI with RTL/LTR layout | done | logical CSS properties; `L` switches |
+| Data names in both languages | done | streets, stops, operators, destinations, styles |
+
+## Search and panels
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Unified search (`/`, Ctrl+K): lines, stops, addresses, places | done | Hebrew normalisation, keyboard navigation |
+| Line view: route on the map, all its buses, bunching | done | |
+| Stop panel: lines serving it, live buses on the way with ETA | done | ETA = distance along the route / recent speed; marked as an estimate |
+| Vehicle panel: next stops with ETA | done | |
+| Building highlight on selection | done | |
+
+## City and atmosphere
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Real sun position and a "now" mode | done | "now" is the default |
+| Live weather from Open-Meteo (rain, clouds) | done | |
+| Bus speed by street (session average from live movement) | done | built from bus movement during the visit; Open Bus speed aggregation is too coarse (~14 km cells) |
+| Neighbourhood labels when zoomed out | done | |
+
+## UX
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Compass (face north) and "my location" with nearest stops | done | |
+| Share link and screenshot | done | |
+| Keyboard shortcuts and a help overlay | done | |
+| Guided tour | done | names each place as it flies there; follows a moving bus every third stop |
+
+## Where a vehicle may be drawn
+
+A vehicle is drawn only in a pose that passes every rule below; otherwise it keeps its last valid pose, or is not drawn.
+
+| Rule | How |
+| --- | --- |
+| Whole body on the drawn asphalt | GTFS shapes are snapped to road centrelines; the lane offset is measured from the asphalt under the bus and clamped to its edge; ten outline points are tested each frame (`bodyFits`) |
+| Never inside a building | the same outline points against building footprints; trains (33 m) are tested too and not drawn under or through a building |
+| Never through a tree | trees within 0.8 m of the asphalt are not drawn; a low crown is drawn smaller or taller so it does not reach over the carriageway; trunk clearance is part of `bodyFits` |
+| Never on another vehicle | a final pass on each frame's poses: the vehicle that should give way steps back along its own path; buses give way to trains |
+| A queue bends with the street | the setback follows the ride's path instead of a straight line |
+| No pops, no shrinking | the drawn pose glides to the fitted pose through valid poses only; vehicles are always full size |
+| Follow camera | always flies in to the front of the vehicle; never inside a building or a tree crown |
+
+### Collision audit
+
+`window.__city.replay(url, startMin)` loads a recorded SIRI snapshot through the same ingest code as the live feed, and
+`window.__city.audit(seconds, every)` simulates traffic and tests every drawn vehicle on every sampled frame.
+Last run: three start times, every frame, about 3.66 million bus-frames, zero in every column
+(off asphalt, in building, trunk, crown, bus on bus, bus on train, train in building).
+Record a snapshot with the Open Bus `siri_vehicle_locations` query into `.audit/fixture.json` (not committed).
+
+## Not possible with available data (for now)
+
+- Israel Railways trains: not in the SIRI bus feed. Timetable-only trains were left out because the map shows live data only.
+- Trip planning: no open journey-planner API for Israel; link out instead.
+- Feed delay under ~5 minutes: needs registered direct access to MOT SIRI.
+- Shared cache in front of Open Bus: needs a hosting account (e.g. Cloudflare).
