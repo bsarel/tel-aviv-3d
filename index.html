@@ -222,7 +222,7 @@ let earlyLiveP = (async () => {
     return rows;
   } catch { return null; }
 })();
-const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b64.txt', roads: 'roads.b64.txt', graph: 'graph.b64.txt', trees: 'trees.b64.txt', points: 'points.b64.txt', addr: 'addr.b64.txt', transit: 'transit.json' };
+const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b64.txt', roads: 'roads.b64.txt', graph: 'graph.b64.txt', trees: 'trees.b64.txt', points: 'points.b64.txt', addr: 'addr.b64.txt', transit: 'transit.json', parts: 'parts.json' };
 const fromB64 = (txt) => { const s = atob(txt.replace(/\s+/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
 let loaded = 0;
 const setLoad = (msg, v) => { $('load-msg').textContent = msg; if (v != null) $('load-bar').value = v; };
@@ -518,17 +518,17 @@ setLoad('Raising buildings…', 0.55); await tick();
 
 // ------------------------------------------------------------------ buildings with procedural facades
 const facadeUniforms = { uNight: { value: 0 }, uSky: { value: new THREE.Color(0xbfd9e6) }, uAge: { value: 0 }, uEst: { value: 0 } };
-const FACADE_VERT_PARS = `attribute vec3 aWall; attribute vec4 aInfo; varying vec3 vWall; varying vec4 vInfo; varying vec3 vPosW;`;
+const FACADE_VERT_PARS = `attribute vec3 aWall; attribute vec4 aInfo; attribute vec4 aTint; varying vec3 vWall; varying vec4 vInfo; varying vec4 vTint; varying vec3 vPosW;`;
 const FACADE_FRAG_PARS = `
-varying vec3 vWall; varying vec4 vInfo; varying vec3 vPosW; varying float vYear;
+varying vec3 vWall; varying vec4 vInfo; varying vec4 vTint; varying vec3 vPosW; varying float vYear;
 uniform float uNight; uniform vec3 uSky; uniform float uAge; uniform float uEst;
 float h1(float n){ return fract(sin(n) * 43758.5453123); }
 float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float boxAA(vec2 p, vec4 r, vec2 fw){ vec2 a = smoothstep(r.xz - fw, r.xz + fw, p); vec2 b = 1.0 - smoothstep(r.yw - fw, r.yw + fw, p); return a.x * a.y * b.x * b.y; }
 vec3 palette(int s, float k){
   if (s == 1) return mix(vec3(.86,.77,.60), vec3(.78,.68,.53), k);
-  if (s == 2) return mix(vec3(.95,.94,.90), vec3(.94,.90,.81), k);
-  if (s == 3) return mix(vec3(.87,.86,.81), vec3(.77,.76,.72), k);
+  if (s == 2) return mix(vec3(.98,.97,.94), vec3(.96,.93,.86), k);
+  if (s == 3) return mix(vec3(.91,.90,.85), vec3(.82,.80,.75), k);
   if (s == 4) return mix(vec3(.89,.83,.71), vec3(.80,.79,.75), k);
   if (s == 5) return mix(vec3(.95,.95,.94), vec3(.84,.86,.87), k);
   if (s == 6) return mix(vec3(.30,.40,.47), vec3(.42,.50,.55), k);
@@ -554,12 +554,19 @@ const FACADE_FRAG_MAIN = `
 {
   int st = int(vInfo.x + 0.5); float seed = vInfo.y / 255.0; float floors = max(1.0, vInfo.z); float flags = vInfo.w;
   bool pil = mod(flags, 2.0) > 0.5; bool estH = mod(floor(flags / 16.0), 2.0) > 0.5;
+  // tv: facade variant of a 3D part or landmark (0 = the era style); tint: its real colour
+  int tv = int(vTint.a * 255.0 + 0.5); vec3 tint = vTint.rgb; bool hasTint = tint.r + tint.g + tint.b > 0.01; bool lm = tv >= 1 && tv <= 7;
   vec3 base = palette(st, seed);
+  // plaster is never one colour across a city: warm and cool whites, the odd pale yellow or pink
+  if (st >= 1 && st <= 5 || st == 0) { float hj = h1(seed * 7.3), hk = h1(seed * 13.7); base *= vec3(1.0 + .035 * (hj - .4), 1.0 + .015 * (hk - .5), 1.0 - .07 * hj * hk); if (hk > .9 && st != 2) base = mix(base, vec3(.93,.84,.74), .45); }
+  if (tv == 9 && hasTint) base = mix(tint, vec3(.9), .12) * mix(.97, 1.03, seed);
   vec3 col = base;
   if (vWall.y < 0.0) {
     float n = h2(floor(vPosW.xz * 1.3));
-    vec3 roof = mix(vec3(.80,.79,.76), vec3(.66,.66,.63), seed);
-    if (st == 6) roof = vec3(.50,.53,.56);
+    float rk = h1(seed * 3.7);
+    vec3 roof = rk < .45 ? mix(vec3(.84,.84,.82), vec3(.78,.77,.74), seed) : rk < .75 ? mix(vec3(.70,.70,.68), vec3(.62,.62,.60), seed) : rk < .9 ? vec3(.90,.90,.89) : vec3(.47,.47,.46); // sealed white, grey felt, fresh whitewash, bitumen
+    roof *= 0.93 + 0.07 * h2(floor(vPosW.xz * .35));
+    if (st == 6 || lm) roof = vec3(.50,.53,.56);
     if (st == 8) roof = vec3(.60,.62,.64);
     if (st == 1 && seed > .55) roof = vec3(.66,.38,.28);
     col = roof * (0.94 + 0.06 * n);
@@ -574,12 +581,56 @@ const FACADE_FRAG_MAIN = `
     float lod = smoothstep(0.18, 0.55, max(fw.x, fw.y));
     float wh = h2(vec2(ci + seed * 131.0, fi + seed * 17.0));
     vec3 glass = mix(vec3(.16,.21,.25), vec3(.30,.38,.44), h2(vec2(fi, seed * 33.0)));
+    glass = mix(glass, uSky * .62, .34 * (1.0 - uNight));
     float win = 0.0; vec3 winCol = glass; float coverage = .3;
     bool shopFloor = fi < 0.5 && floors >= 3.0 && h1(seed * 91.0) < 0.5 && (st == 1 || st == 3 || st == 4 || st == 5 || st == 0);
-    if (st == 6) {
+    if (lm) {
+      vec3 g0 = hasTint ? tint : vec3(.30,.42,.52);
+      vec3 gl = g0 * mix(.84, 1.08, h2(vec2(fi, seed * 33.0)));
+      vec2 fm = fw * vec2(cu / 1.5, 1.0);
+      if (tv == 1) { // tinted curtain wall: fine vertical mullions, a line at every floor
+        float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.05, .95, .10, 1.0), fm);
+        col = mix(gl, gl * 1.3 + .07, mull * .55); glassAmt = 1.0 - mull; coverage = .9; base = gl * 1.15;
+      } else if (tv == 2) { // glass behind a white diagrid: diamonds about twice as tall as wide
+        float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.04, .96, .08, 1.0), fm);
+        col = mix(gl, gl * 1.25 + .05, mull * .45);
+        float nd = max(1.0, floor(len / 24.0 + .5)), mw = len / nd, a = u / mw, b = v / (mw * 1.9);
+        float l1 = min(fract(a + b), 1.0 - fract(a + b)), l2 = min(fract(a - b), 1.0 - fract(a - b)), aa = fwidth(a + b) + fwidth(a - b) + 1e-4;
+        float line = max(1.0 - smoothstep(.032, .032 + aa, l1), 1.0 - smoothstep(.032, .032 + aa, l2));
+        col = mix(col, vec3(.93,.95,.96), line); glassAmt = (1.0 - mull) * (1.0 - line); coverage = .85; base = mix(gl, vec3(.93), .12);
+      } else if (tv == 3) { // white grid of square windows
+        float cw3 = 2.3, rows = max(1.0, floor(fh / cw3 + .5));
+        vec2 cc = vec2(u / cw3, v / (fh / rows)); vec2 fq = vec2(fwidth(cc.x), fwidth(cc.y)) * .8 + 1e-4;
+        float w3 = boxAA(fract(cc), vec4(.15, .85, .15, .85), fq);
+        vec3 fr = vec3(.95,.96,.97);
+        col = mix(fr, gl, w3); glassAmt = w3; coverage = .49; base = fr;
+        wh = h2(floor(cc) + seed * 31.0); col = mix(col, mix(fr, gl, .49), smoothstep(.25, .7, max(fq.x, fq.y)));
+      } else if (tv == 4) { // long horizontal bands: a solid spandrel and a ribbon window on every floor
+        float rib = smoothstep(.36 - fw.y, .36 + fw.y, fv) * (1.0 - smoothstep(.84 - fw.y, .84 + fw.y, fv));
+        float post = 1.0 - boxAA(vec2(fract(u / 1.4), .5), vec4(.06, .94, -1.0, 2.0), fm);
+        vec3 sp = (hasTint ? tint : vec3(.88,.85,.78)) * (0.97 + .03 * sin(u * 2.1));
+        col = mix(sp, mix(vec3(.17,.22,.27), sp * .8, post * .7), rib); glassAmt = rib * (1.0 - post); coverage = .45; base = sp;
+      } else if (tv == 5) { // glass in a bold white frame
+        float fr5 = 1.0 - boxAA(vec2(fract(u / 3.3), fv), vec4(.07, .93, .10, .90), vec2(fwidth(u / 3.3), fw.y) + 1e-4);
+        col = mix(gl, vec3(.92,.93,.94), fr5); glassAmt = 1.0 - fr5; coverage = .7; base = vec3(.92,.93,.94);
+      } else if (tv == 6) { // plain cast or clad surface
+        col = (hasTint ? tint : vec3(.75)) * (0.96 + .04 * h2(floor(vec2(u, v) * .7))); coverage = 0.0; base = col;
+      } else { // glass between white vertical piers
+        float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.05, .95, .10, 1.0), fm);
+        float pier = 1.0 - boxAA(vec2(fract(u / 4.5), .5), vec4(.11, .89, -1.0, 2.0), vec2(fwidth(u / 4.5), 1.0) + 1e-4);
+        col = mix(mix(gl, gl * 1.3 + .06, mull * .5), vec3(.93,.94,.95), pier); glassAmt = (1.0 - mull) * (1.0 - pier); coverage = .75; base = vec3(.93);
+      }
+      glass = gl; win = glassAmt; winCol = col;
+    } else if (st == 6) {
+      // towers differ: four glass tints and three wall rhythms, fixed per building
+      float tk = h1(seed * 57.0), pk = h1(seed * 23.0);
+      vec3 g6 = tk < .3 ? vec3(.28,.40,.50) : tk < .55 ? vec3(.24,.42,.44) : tk < .78 ? vec3(.22,.26,.31) : vec3(.48,.58,.64);
+      glass = g6 * mix(.85, 1.1, h2(vec2(fi, seed * 33.0)));
       float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.04, .96, .14, 1.0), fw * vec2(cu / 1.5, 1.0));
-      col = mix(glass * 1.1, vec3(.62,.66,.68), mull * .8);
-      glassAmt = 1.0 - mull; coverage = .85;
+      if (pk < .4) { col = mix(glass * 1.1, vec3(.62,.66,.68), mull * .8); glassAmt = 1.0 - mull; }
+      else if (pk < .72) { float sp = 1.0 - smoothstep(.24 - fw.y, .24 + fw.y, fv); col = mix(mix(glass * 1.1, vec3(.62,.66,.68), mull * .6), glass * .55 + .04, sp); glassAmt = (1.0 - mull) * (1.0 - sp); }
+      else { float sp = 1.0 - smoothstep(.30 - fw.y, .30 + fw.y, fv); col = mix(mix(glass * 1.1, glass * 1.3, mull * .4), vec3(.84,.85,.84), sp); glassAmt = (1.0 - mull) * (1.0 - sp); }
+      coverage = .85; base = glass * 1.2;
       win = glassAmt; winCol = col;
     } else if (st == 8) {
       col = base * (0.9 + 0.1 * sin(u * 14.0));
@@ -594,7 +645,7 @@ const FACADE_FRAG_MAIN = `
     } else if (st != 11) {
       vec4 r = vec4(.2, .8, .3, .8);
       if (st == 1) r = vec4(.3, .7, .22, .82);
-      if (st == 2) r = vec4(.06, .94, .46, .8);
+      if (st == 2) r = vec4(.16, .84, .42, .82);
       if (st == 3) r = vec4(.2, .8, .3, .8);
       if (st == 4) r = vec4(.18, .82, .28, .8);
       if (st == 5) r = vec4(.08, .92, .12, .92);
@@ -611,12 +662,12 @@ const FACADE_FRAG_MAIN = `
         winCol = mix(glass, shutter, step(ty, closed));
       }
       // balconies: Bauhaus ribbons and modern glass rails
-      if (st == 2) {
-        float slabTop = .40, shadowB = .46;
-        float para = 1.0 - step(slabTop, fv);
-        float shadow = step(slabTop, fv) * (1.0 - step(shadowB, fv));
-        col = mix(col, col * 1.03, para);
-        col = mix(col, col * .62, shadow * (mod(ci + fi, 2.0) < 1.0 ? 1.0 : .6));
+      if (st == 2 && fi > 0.5 && mod(ci + floor(seed * 9.0), 2.0) < 1.0) { // International Style: a long white balcony with a deep shadow behind it
+        float bay = boxAA(vec2(fu, fv), vec4(-.02, 1.02, .0, .92), fw), para = 1.0 - smoothstep(.34 - fw.y, .34 + fw.y, fv);
+        float door = boxAA(vec2(fu, fv), vec4(.30, .72, .34, .84), fw), lip = smoothstep(.30, .34, fv) * para;
+        vec3 recess = base * .64; // the shaded back wall of the balcony, with a glazed door
+        col = mix(col, mix(recess, base * 1.05, para), bay); col = mix(col, base * .8, bay * lip * .6);
+        win = bay * (1.0 - para) * door; winCol = glass * 1.15;
       }
       if (st == 5) {
         float rail = 1.0 - step(.3, fv);
@@ -625,12 +676,21 @@ const FACADE_FRAG_MAIN = `
         col = mix(col, col * .7, rail * bal * .6);
       }
       if (st == 4) col *= 0.96 + 0.04 * step(.5, fract(v / 0.6)) ;
+      // a paler frame around each window, and on post-war blocks a balcony bay on some columns: solid parapet, deep shadow behind
+      if (st != 2 && st != 5) { float frm = boxAA(vec2(fu, fv), r + vec4(-.05, .05, -.05, .05), fw) - win; col = mix(col, base * 1.07, clamp(frm, 0.0, 1.0) * .8); }
+      if ((st == 3 || st == 4 || st == 0) && fi > 0.5 && mod(ci + floor(seed * 9.0), 3.0) < 1.0 && floors >= 3.0) {
+        float bay = boxAA(vec2(fu, fv), vec4(.04, .96, .0, .9), fw), para = 1.0 - smoothstep(.36 - fw.y, .36 + fw.y, fv);
+        float door = boxAA(vec2(fu, fv), vec4(.26, .74, .36, .84), fw);
+        vec3 recess = base * .62;
+        col = mix(col, mix(recess, base * (0.95 + .04 * step(.5, fract(u * 3.0))), para), bay);
+        win = bay * (1.0 - para) * door; winCol = glass * 1.15;
+      }
       if (st == 3 && wh > .72 && fi > 0.5) { float ac = boxAA(vec2(fu, fv), vec4(.66, .86, .06, .22), fw); col = mix(col, vec3(.85,.85,.83), ac); }
       col = mix(col, winCol, win);
       glassAmt = win;
     }
     // ground floor: shop fronts or pilotis
-    if (fi < 0.5 && st != 6 && st != 8 && st != 10 && st != 11) {
+    if (fi < 0.5 && st != 6 && st != 8 && st != 10 && st != 11 && !lm) {
       if (pil) {
         float column = 1.0 - boxAA(vec2(fu, fv), vec4(.12, .88, -.1, 1.1), fw);
         float lobby = boxAA(vec2(fu, fv), vec4(.38, .62, .02, .9), fw);
@@ -645,10 +705,12 @@ const FACADE_FRAG_MAIN = `
         glassAmt = shop;
       }
     }
-    if (v > H - 0.8 && st != 6) { col = base * 1.02; glassAmt = 0.0; }
+    if (v > H - 0.8 && st != 6 && !lm) { col = base * 1.02; glassAmt = 0.0; }
+    if (lm && tv != 6 && v > H - 1.2) { col = tv == 3 || tv == 5 || tv == 7 || tv == 2 ? vec3(.92,.93,.94) : col * .8; glassAmt = 0.0; }
     if (st == 1 && v > H - 1.4 && v < H - 0.9) col = base * .78;
     // ambient occlusion at corners and near the ground
     float ao = mix(0.84, 1.0, smoothstep(0.0, 0.9, min(u, len - u))) * mix(0.72, 1.0, smoothstep(0.0, 1.8, v));
+    if (!lm && st != 6) ao *= 0.955 + 0.045 * h2(vec2(floor(u * .45), seed * 5.0)) + 0.02 * smoothstep(0.0, H, v);
     vec3 avg = mix(base, glass, coverage * .8);
     col = mix(col, avg, lod) * ao;
     // night windows
@@ -667,7 +729,7 @@ const facadeMat = new THREE.MeshLambertMaterial({ flatShading: true, side: THREE
 facadeMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, facadeUniforms);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${FACADE_VERT_PARS}\nattribute float aYear; varying float vYear;`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWall = aWall; vInfo = aInfo; vYear = aYear; vPosW = (modelMatrix * vec4(position, 1.0)).xyz;`);
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWall = aWall; vInfo = aInfo; vTint = aTint; vYear = aYear; vPosW = (modelMatrix * vec4(position, 1.0)).xyz;`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}`)
     .replace('#include <color_fragment>', `#include <color_fragment>\n${FACADE_FRAG_MAIN}`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -709,43 +771,123 @@ function underBuilding(x, y) { // a bus inside a terminal or a passage under a b
 }
 const signedArea = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; };
 const roofSpots = [];
+// ---- volumes: a building is one extrusion, or several (OSM 3D parts, a tower crown), each with its own colour and facade variant
+const VAR = { GLASS: 1, DIAGRID: 2, WHITEGRID: 3, BANDS: 4, FRAME: 5, SOLID: 6, PIERS: 7, PLASTER: 9 };
+const inPolyPt = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+const insetRing = (p, k) => { let cx = 0, cy = 0; for (const q of p) { cx += q[0]; cy += q[1]; } cx /= p.length; cy /= p.length; return p.map((q) => [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k]); };
+const lmExtras = [], lmLog = [];
+{
+  // 1. OSM building parts replace the single extrusion where they cover most of the footprint
+  const byB = new Map();
+  for (const P of D.parts) {
+    const [y0, y1, r, g, bl, glass] = P, pts = []; for (let i = 7; i < P.length; i += 2) pts.push([P[i], P[i + 1]]);
+    if (signedArea(pts) < 0) pts.reverse();
+    let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length;
+    let host = null; for (const b of bgrid.get(Math.floor(cx / BCELL) * 100003 + Math.floor(cy / BCELL)) || []) if (cx >= b.bb[0] && cx <= b.bb[2] && cy >= b.bb[1] && cy <= b.bb[3] && inPolyPt(cx, cy, b.pts)) { host = b; break; }
+    if (!host) continue;
+    if (!byB.has(host)) byB.set(host, []); byB.get(host).push({ pts, y0, y1, rgb: r ? [r, g, bl] : null, glass });
+  }
+  let nb = 0, np = 0;
+  for (const [b, parts] of byB) {
+    const [x0, y0, x1, y1] = b.bb, step = Math.max(1.5, Math.sqrt((x1 - x0) * (y1 - y0)) / 14); let inside = 0, cov = 0;
+    for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) if (inPolyPt(x, y, b.pts)) { inside++; if (parts.some((q) => q.y0 < 4 && inPolyPt(x, y, q.pts))) cov++; }
+    if (!inside || cov / inside < 0.55) continue; // parts model only a corner of it: keep the surveyed block
+    const top = Math.max(...parts.map((q) => q.y1)), est = b.flags & 16, k = !est && b.h > 12 && top > 6 ? Math.min(1.6, Math.max(0.6, b.h / top)) : 1; // heights follow the municipal survey where it measured
+    if (est) b.h = top;
+    b.vols = parts.map((q) => { const bluish = q.rgb && q.rgb[2] > q.rgb[0] + 18; return { pts: q.pts, y0: q.y0 * k, y1: q.y1 * k, tint: q.rgb || [0, 0, 0], variant: q.glass || (b.style === 6 && (bluish || !q.rgb)) ? VAR.GLASS : q.rgb ? VAR.PLASTER : 0, wrap: true }; });
+    nb++; np += parts.length;
+  }
+  M.counts.partBuildings = nb; M.counts.parts = np;
+  // 2. landmarks: the real facade of buildings people recognise (looked up by position; colours and patterns from photographs)
+  const at = (lat, lon) => [(lon - M.origin[0]) * M.k[0], (lat - M.origin[1]) * M.k[1]];
+  const near = (lat, lon, R, minH) => { const [x, y] = at(lat, lon); return B.list.filter((b) => b.pts && b.h >= minH && Math.hypot(b.cx - x, b.cy - y) < R).sort((a, c) => c.h - a.h); };
+  const dress = (b, variant, tint, name, opt = {}) => {
+    if (!b) return; b.lm = name;
+    if (b.vols) for (const v of b.vols) { v.variant = variant; v.tint = tint; v.wrap = opt.wrap ?? true; }
+    else b.vols = [{ pts: b.pts, y0: 0, y1: Math.max(2.2, b.h), variant, tint, wrap: opt.wrap ?? true }];
+    lmLog.push({ name, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: b.vols.length });
+  };
+  // positions are the named buildings in OpenStreetMap
+  for (const b of near(32.0744, 34.7919, 110, 140).slice(0, 4)) dress(b, VAR.WHITEGRID, [78, 116, 158], 'Azrieli Center');
+  for (const b of near(32.0721, 34.7889, 50, 150)) dress(b, VAR.GLASS, [62, 104, 150], 'Azrieli Sarona');
+  for (const b of B.list.filter((q) => q.flags & 32)) dress(b, VAR.DIAGRID, [58, 118, 132], 'Landmark TLV', { wrap: false });
+  for (const b of near(32.0643, 34.7696, 60, 90).slice(0, 1)) dress(b, VAR.BANDS, [224, 212, 184], 'Shalom Meir Tower', { wrap: false });
+  for (const b of near(32.0753, 34.7897, 50, 60).slice(0, 1)) { dress(b, VAR.FRAME, [66, 118, 172], 'Matcal Tower', { wrap: false }); lmExtras.push({ kind: 'helipad', x: b.cx, y: b.cy, h: b.h }); }
+  for (const b of near(32.0727, 34.7959, 50, 60).slice(0, 1)) dress(b, VAR.BANDS, [236, 237, 238], 'ToHa');
+  for (const b of near(32.0632, 34.7734, 45, 100).slice(0, 1)) dress(b, VAR.FRAME, [60, 80, 96], 'Meier on Rothschild', { wrap: false });
+  for (const b of near(32.0835, 34.8037, 60, 60).slice(0, 2)) dress(b, VAR.PIERS, [56, 100, 162], 'Moshe Aviv Tower');
+  for (const b of near(32.0700, 34.7942, 40, 120).slice(0, 1)) dress(b, VAR.GLASS, [70, 92, 110], 'Electra Tower');
+  for (const [la, lo] of [[32.0689, 34.7939], [32.0684, 34.7938]]) for (const b of near(la, lo, 30, 120).slice(0, 1)) if (!b.lm) dress(b, VAR.GLASS, [48, 86, 96], 'Alon Towers');
+  { const [x, y] = at(32.0749, 34.7877); lmExtras.push({ kind: 'mast', x, y, h: 138 }); } // Marganit Tower
+}
 function buildBuildingTile(t) {
-  let nv = 0, ni = 0; const tris = [];
+  let nv = 0, ni = 0; const all = [];
   for (const b of t.buildings) {
     if (signedArea(b.pts) < 0) b.pts.reverse();
-    let f; try { f = THREE.ShapeUtils.triangulateShape(b.pts.map((q) => new THREE.Vector2(q[0], q[1])), []); } catch { f = []; }
-    tris.push(f); nv += b.pts.length * 4 + b.pts.length; ni += b.pts.length * 6 + f.length * 3;
+    const h = Math.max(2.2, b.h); let vols = b.vols;
+    if (!vols) {
+      vols = [{ pts: b.pts, y0: 0, y1: h }];
+      // towers end in a set-back plant floor, not a flat lid
+      if (b.style === 6 && h > 55 && b.pts.length < 40 && Math.abs(signedArea(b.pts)) > 250) { const sd = ((b.cx * 7.13 + b.cy * 3.71) % 1 + 1) % 1; vols.push({ pts: insetRing(b.pts, 0.55 + sd * 0.2), y0: h, y1: h + 3.5 + sd * 4, crown: true }); }
+    }
+    const vs = vols.map((vol) => { let f; try { f = THREE.ShapeUtils.triangulateShape(vol.pts.map((q) => new THREE.Vector2(q[0], q[1])), []); } catch { f = []; } nv += vol.pts.length * 5; ni += vol.pts.length * 6 + f.length * 3; return { vol, f }; });
+    all.push(vs);
   }
-  const pos = new Float32Array(nv * 3), wall = new Float32Array(nv * 3), info = new Uint8Array(nv * 4), year = new Float32Array(nv), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const pos = new Float32Array(nv * 3), wall = new Float32Array(nv * 3), info = new Uint8Array(nv * 4), tint = new Uint8Array(nv * 4), year = new Float32Array(nv), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   const starts = new Int32Array(t.buildings.length + 1);
   let v = 0, ii = 0;
   t.buildings.forEach((b, bi) => {
     starts[bi] = v;
-    const p = b.pts, n = p.length, h = Math.max(2.2, b.h), seed = Math.floor(rand() * 255);
-    const setInfo = (k) => { info[k * 4] = b.style; info[k * 4 + 1] = seed; info[k * 4 + 2] = b.floors; info[k * 4 + 3] = b.flags & 255; year[k] = b.year; };
-    for (let i = 0; i < n; i++) {
-      const a = p[i], c = p[(i + 1) % n], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
-      const corners = [[a, 0, 0], [c, 0, len], [c, h, len], [a, h, 0]];
-      for (const [q, y, u] of corners) { pos.set([q[0], y, -q[1]], v * 3); wall.set([u, len, h], v * 3); setInfo(v); v++; }
-      const o = v - 4; idx.set([o, o + 1, o + 2, o, o + 2, o + 3], ii); ii += 6;
+    const seed = Math.floor(rand() * 255), multi = !!b.vols;
+    for (const { vol, f } of all[bi]) {
+      const p = vol.pts, n = p.length, y0 = vol.y0, h = vol.y1, tn = vol.tint || [0, 0, 0], tv = vol.variant || 0;
+      const fl = multi ? Math.max(1, Math.min(255, Math.round(h / 3.6))) : b.floors;
+      const setInfo = (k) => { info[k * 4] = b.style; info[k * 4 + 1] = seed; info[k * 4 + 2] = fl; info[k * 4 + 3] = b.flags & 255; year[k] = b.year; tint[k * 4] = tn[0]; tint[k * 4 + 1] = tn[1]; tint[k * 4 + 2] = tn[2]; tint[k * 4 + 3] = tv; };
+      let per = 0; if (vol.wrap) for (let i = 0; i < n; i++) { const a = p[i], c = p[(i + 1) % n]; per += Math.hypot(c[0] - a[0], c[1] - a[1]); }
+      let run = 0;
+      for (let i = 0; i < n; i++) {
+        const a = p[i], c = p[(i + 1) % n], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        const u0 = vol.wrap ? run : 0, L = vol.wrap ? per : len; run += len;
+        const corners = [[a, y0, u0], [c, y0, u0 + len], [c, h, u0 + len], [a, h, u0]];
+        for (const [q, y, u] of corners) { pos.set([q[0], y, -q[1]], v * 3); wall.set([u, L, h], v * 3); setInfo(v); v++; }
+        const o = v - 4; idx.set([o, o + 1, o + 2, o, o + 2, o + 3], ii); ii += 6;
+      }
+      const r0 = v, ry = !multi && !vol.crown && b.style >= 0 && b.style <= 7 && h > 5 ? h - 0.75 : h; // the roof lies behind a parapet
+      if (!vol.crown) b.roofY = ry;
+      for (let i = 0; i < n; i++) { pos.set([p[i][0], ry, -p[i][1]], v * 3); wall.set([0, -1, h], v * 3); setInfo(v); v++; }
+      for (const tr of f) { idx.set([r0 + tr[0], r0 + tr[1], r0 + tr[2]], ii); ii += 3; }
     }
-    const r0 = v;
-    for (let i = 0; i < n; i++) { pos.set([p[i][0], h, -p[i][1]], v * 3); wall.set([0, -1, h], v * 3); setInfo(v); v++; }
-    for (const f of tris[bi]) { idx.set([r0 + f[0], r0 + f[1], r0 + f[2]], ii); ii += 3; }
     // roof furniture: solar water heaters on residential roofs, machine rooms on mid-rises
-    const A = Math.abs(signedArea(p));
-    if (b.style >= 1 && b.style <= 5 && A > 70 && h < 45) roofSpots.push({ b, h, A, t });
+    const A = Math.abs(signedArea(b.pts)), h = Math.max(2.2, b.h);
+    if (!multi && b.style >= 1 && b.style <= 5 && A > 70 && h < 45) roofSpots.push({ b, h: b.roofY ?? h, A, t });
   });
   starts[t.buildings.length] = v;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aWall', new THREE.BufferAttribute(wall, 3));
   g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4));
+  g.setAttribute('aTint', new THREE.BufferAttribute(tint, 4, true));
   g.setAttribute('aYear', new THREE.BufferAttribute(year, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, facadeMat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depthMat;
   m.userData = { kind: 'building', tile: t, starts }; scene.add(m); t.meshes.push(m);
+}
+// landmark extras that are not extrusions
+for (const e of lmExtras) {
+  if (e.kind === 'helipad') { // the round landing pad on a mast above the Matcal Tower
+    const white = new THREE.MeshLambertMaterial({ color: 0xe9ebec });
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 12, 16), white); stem.position.set(e.x, e.h + 6, -e.y);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(15, 11, 2.6, 28), white); disc.position.set(e.x, e.h + 13.3, -e.y);
+    stem.castShadow = disc.castShadow = true; scene.add(stem, disc);
+  }
+  if (e.kind === 'mast') { // a slender concrete communications mast with antenna drums
+    const conc = new THREE.MeshLambertMaterial({ color: 0xcfcbc2 }), red = new THREE.MeshLambertMaterial({ color: 0xc9473c });
+    const add = (g, m, y) => { const o = new THREE.Mesh(g, m); o.position.set(e.x, y, -e.y); o.castShadow = true; scene.add(o); };
+    add(new THREE.CylinderGeometry(2.2, 3.4, e.h * 0.72, 12), conc, e.h * 0.36);
+    for (const [k, r] of [[0.52, 5.2], [0.6, 4.6], [0.68, 4.0]]) add(new THREE.CylinderGeometry(r, r, 2.4, 16), conc, e.h * k);
+    add(new THREE.CylinderGeometry(0.5, 1.4, e.h * 0.28, 8), red, e.h * 0.86);
+  }
 }
 const tileList = [...tiles.values()].sort((a, b) => Math.hypot(a.cx - START[0], a.cy - START[1]) - Math.hypot(b.cx - START[0], b.cy - START[1]));
 for (let i = 0; i < tileList.length; i++) {
@@ -775,28 +917,32 @@ const dummy = new THREE.Object3D();
   rm.castShadow = true; scene.add(rm);
   M.counts.heaters = heaters.length;
 }
-// crown signs on towers (from meta.signs): illuminated letters near the top of every wide facade
+const towerSigns = [];
+// tower signs (from meta.signs): halo-lit channel letters fixed to the glass below the crown, on the two widest faces, as on a real office tower
 for (const sg of M.signs || []) {
   const b = B.list[sg.b]; if (!b || !b.pts) continue;
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const x = c.getContext('2d');
   try { await document.fonts.load('700 200px Quicksand'); } catch {}
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 1024, 256);
-  x.font = '700 215px Quicksand, Nunito, "Arial Rounded MT Bold", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineCap = 'round';
+  x.font = '700 190px Quicksand, Nunito, "Arial Rounded MT Bold", Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineCap = 'round';
   const word = sg.text.toLowerCase();
-  x.fillStyle = '#1f1d95'; x.fillText(word, 512, 122, 900); // solid indigo letters
+  x.shadowColor = 'rgba(255,255,255,.9)'; x.shadowBlur = 22; x.strokeStyle = '#ffffff'; x.lineWidth = 16; x.strokeText(word, 512, 124, 940); // white halo behind the letters
+  x.shadowBlur = 0; x.fillStyle = '#1f1d95'; x.fillText(word, 512, 124, 940); // brand indigo faces
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
-  const band = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); // lit white crown band
+  // after dark the letters are lit from inside: white faces on a dark backing plate, with a glow
+  const c2 = document.createElement('canvas'); c2.width = 1024; c2.height = 256; const x2 = c2.getContext('2d');
+  x2.font = x.font; x2.textAlign = 'center'; x2.textBaseline = 'middle'; x2.lineJoin = 'round';
+  x2.fillStyle = 'rgba(8,10,22,.82)'; x2.beginPath(); x2.roundRect(30, 22, 964, 212, 36); x2.fill();
+  x2.shadowColor = 'rgba(170,180,255,1)'; x2.shadowBlur = 34; x2.fillStyle = '#ffffff'; x2.fillText(word, 512, 124, 900); x2.fillText(word, 512, 124, 900);
+  const texNight = new THREE.CanvasTexture(c2); texNight.colorSpace = THREE.SRGBColorSpace; texNight.anisotropy = 8;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.08, toneMapped: false, depthWrite: false });
+  towerSigns.push({ mat, day: tex, night: texNight });
   const p = signedArea(b.pts) < 0 ? [...b.pts].reverse() : b.pts;
-  for (let i = 0; i < p.length; i++) {
-    const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], len = Math.hypot(bx - ax, by - ay); if (len < 14) continue;
-    const w = Math.min(len * 0.92, 60), h = w / 3.4, ox = (by - ay) / len, oy = -(bx - ax) / len; // outward normal of a CCW ring
+  const faces = p.map((a, i) => { const q = p[(i + 1) % p.length]; return { a, q, len: Math.hypot(q[0] - a[0], q[1] - a[1]) }; }).filter((f) => f.len >= 14).sort((f, g) => g.len - f.len).slice(0, 2);
+  for (const { a: [ax, ay], q: [bx, by], len } of faces) {
+    const w = Math.min(len * 0.7, 34), h = w / 4, ox = (by - ay) / len, oy = -(bx - ax) / len; // outward normal of a CCW ring
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    m.position.set((ax + bx) / 2 + ox * 0.4, b.h - h / 2 - 0.6, -((ay + by) / 2 + oy * 0.4)); m.rotation.y = Math.atan2(ox, -oy);
+    m.position.set((ax + bx) / 2 + ox * 0.45, b.h - h / 2 - 3.2, -((ay + by) / 2 + oy * 0.45)); m.rotation.y = Math.atan2(ox, -oy); m.renderOrder = 3;
     scene.add(m);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(len, h * 1.08), band); // dark crown band behind the letters
-    back.position.set((ax + bx) / 2 + ox * 0.25, b.h - h * 0.54 - 0.4, -((ay + by) / 2 + oy * 0.25)); back.rotation.y = m.rotation.y;
-    scene.add(back);
   }
 }
 setLoad('Planting trees…', 0.82); await tick();
@@ -857,7 +1003,7 @@ for (const t of tiles.values()) {
         const [x, y] = tr; let s = 0.75 + rand() * 0.55; const rot = rand() * 6.28; let sy = s * (0.9 + rand() * 0.25);
         // a crown that hangs lower than a bus roof must not reach over the carriageway: the tree is drawn smaller, or (big shade trees) taller so the crown clears
         const C = CANOPY[sp]; tr[4] = 0;
-        if (C) { const gap = roadGap(x, y); if (gap < 12) { const need = gap / (C[0] * 0.85); if (s > need) { if (C[2] && need < 0.6) sy = Math.max(sy, 3.9 / C[1]); else { const k = Math.max(0.4, need) / s; s *= k; sy *= k; } } }
+        if (C) { const gap = roadGap(x, y); if (gap < 12) { const need = (gap - 0.45) / (C[0] * 0.85); /* 0.45 m spare: on a bend a bus can sit a hand's width past the sampled edge */ if (s > need) { if (C[2] && need < 0.6) sy = Math.max(sy, 3.9 / C[1]); else { const k = Math.max(0.2, need) / s; s *= k; sy *= k; } } }
           tr[4] = C[1] * sy < 3.8 ? C[0] * s * 0.85 : 0; } // reach of a low crown, kept for the collision audit
         dummy.position.set(x, 0, -y); dummy.rotation.set(0, rot, 0); dummy.scale.set(s, sy, s); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
         treeTint.setHSL(0, 0, 0.85 + rand() * 0.3); m.setColorAt(i, treeTint);
@@ -1701,6 +1847,7 @@ function applyTod(T) {
   hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2];
   sun.color.set(T.sun[0]); sun.intensity = sunI; SUN_DIR.set(...T.dir).normalize();
   facadeUniforms.uNight.value = T.night; facadeUniforms.uSky.value.set(T.sky); nightF = T.night;
+  for (const ts of towerSigns) { const want = T.night > 0.45 ? ts.night : ts.day; if (ts.mat.map !== want) { ts.mat.map = want; ts.mat.needsUpdate = true; } }
   lamps.visible = T.lamps > 0.02; lamps.material.opacity = T.lamps;
   busNight = T.night > 0.5 ? 0.35 : 0; for (const m of opMeshes.values()) for (const mt of m.material) if (mt.emissive) mt.emissive.setScalar(busNight * 0.25);
 }
@@ -2213,7 +2360,7 @@ function audit(sec = 30, every = 2) {
   });
   R0.worstOff = +R0.worstOff.toFixed(2); return R0;
 }
-window.__city = { audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
+window.__city = { lmLog, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
 </script>
 
 </html>

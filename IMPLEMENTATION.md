@@ -71,6 +71,18 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | Keyboard shortcuts and a help overlay | done | |
 | Guided tour | done | names each place as it flies there; follows a moving bus every third stop |
 
+## Buildings: accuracy and looks
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| OSM 3D building parts (shape, min height, colour, glass) | done | `scripts/build_parts.py` -> `parts.json`, 1,021 parts; used only where they cover at least 55% of the surveyed footprint |
+| Landmark facades from photographs | done | seven facade variants in the shader; 17 buildings found by their OpenStreetMap name; helipad and mast as extra geometry |
+| Tower variety and crowns | done | four glass tints, three wall rhythms, set-back plant floor |
+| Parapets, roof tones, balcony bays, window frames, sky-tinted glass | done | all in the facade shader plus a lowered roof polygon |
+| Roof shapes (hipped, gabled, domes), the port deck and hangars, elevated interchanges | todo | next candidates |
+
+Facades are drawn in code from what photographs show; no imagery or third-party 3D model is copied.
+
 ## Where a vehicle may be drawn
 
 A vehicle is drawn only in a pose that passes every rule below; otherwise it keeps its last valid pose, or is not drawn.
