@@ -1,0 +1,1299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0}</style>
+<meta charset="utf-8">
+<title>Tel Aviv in 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: full-bleed 3D city, one floating control card top-left, inspector bottom-left, places strip top-right */
+:root {
+  --panel: rgba(250, 248, 243, 0.94); --ink: #1d2327; --muted: #5d676d; --line: #ddd8cc;
+  --accent: #1f6f8b; --accent-ink: #ffffff; --warn: #c8641e; --bg: #cfdde3;
+  --font-ui: "Heebo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --panel: rgba(24, 30, 34, 0.92); --ink: #e9ecee; --muted: #9aa6ad; --line: #34404a; --accent: #5fb3d1; --accent-ink: #0d1a20; --warn: #f0a060; --bg: #1a2228; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --panel: rgba(24, 30, 34, 0.92); --ink: #e9ecee; --muted: #9aa6ad; --line: #34404a; --accent: #5fb3d1; --accent-ink: #0d1a20; --warn: #f0a060; --bg: #1a2228; color-scheme: dark; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); overflow: hidden; }
+#scene { position: fixed; inset: 0; }
+#scene canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.card { position: fixed; z-index: 2; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.14); backdrop-filter: blur(6px); }
+#panel { top: calc(12px + env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); width: 300px; max-width: calc(100% - 32px); padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow: auto; }
+h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 500; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.seg button, .places button { flex: 1; font: 500 12.5px var(--font-ui); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggles { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.toggles label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.toggles input { accent-color: var(--accent); margin: 0; }
+.sw { width: 10px; height: 10px; border-radius: 2px; flex: none; display: inline-block; }
+.stats { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 12.5px; margin: 0; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.foot { font-size: 11px; color: var(--muted); line-height: 1.45; margin: 0; }
+#collapse { position: absolute; top: 10px; right: 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; padding: 2px 6px; }
+#panel.min > :not(.head) { display: none; }
+.head { padding-right: 26px; }
+.buses { display: flex; flex-direction: column; gap: 6px; }
+.badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px; font-size: 10px; letter-spacing: .06em; background: var(--line); color: var(--ink); }
+.badge.live { background: #d7192d; color: #fff; }
+.clock { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+#bus-clock { font-size: 20px; font-weight: 500; }
+#bus-count { font-size: 12px; color: var(--muted); }
+.note { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+#places { top: calc(12px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); padding: 8px; max-width: calc(100% - 360px); }
+.places { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.places button { flex: none; padding: 5px 8px; font-size: 12px; }
+#info { left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: 300px; max-width: calc(100% - 32px); padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+#info .t { font-size: 15px; font-weight: 700; }
+#info .row { display: flex; justify-content: space-between; gap: 10px; }
+#info .row span:last-child { font-family: var(--font-num); text-align: right; }
+.est { color: var(--warn); }
+#hint { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 7px 10px; font-size: 11.5px; color: var(--muted); }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; z-index: 3; background: var(--bg); }
+#loading div { display: flex; flex-direction: column; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+#loading progress { width: 220px; accent-color: var(--accent); }
+@media (max-width: 760px) { #hint { display: none; } #places { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); } #panel { width: auto; right: max(16px, env(safe-area-inset-right, 0px)); max-height: 46%; } #info { bottom: calc(70px + env(safe-area-inset-bottom, 0px)); } }
+</style>
+
+<div id="scene"></div>
+<div id="loading"><div><span id="load-msg">Loading Tel Aviv…</span><progress id="load-bar" max="1" value="0"></progress></div></div>
+
+<section id="panel" class="card" aria-label="Map controls">
+  <div class="head">
+    <h1>Tel Aviv in 3D</h1>
+    <p class="sub">Every municipal building with its measured height and year built, and live buses. Click a building, street, bus stop or bus; click a bus to follow it.</p>
+    <button id="collapse" aria-label="Collapse panel" title="Collapse">–</button>
+  </div>
+  <div>
+    <div class="label">Time of day</div>
+    <div class="seg" id="tod" role="group" aria-label="Time of day">
+      <button id="tod-day" aria-pressed="true" data-v="day">Day</button>
+      <button id="tod-dusk" aria-pressed="false" data-v="dusk">Dusk</button>
+      <button id="tod-night" aria-pressed="false" data-v="night">Night</button>
+    </div>
+  </div>
+  <div class="buses">
+    <div class="label">Buses <span id="bus-badge" class="badge">…</span></div>
+    <div class="clock"><span id="bus-clock">--:--</span><span id="bus-count"></span></div>
+    <p class="note" id="bus-note">Connecting to the live bus feed…</p>
+    <div class="seg"><button id="bus-retry" hidden>Try again</button></div>
+  </div>
+  <div class="toggles">
+    <div class="label">Layers</div>
+    <label><input type="checkbox" id="t-age"> Color buildings by era</label>
+    <div class="legend" id="age-legend" hidden></div>
+    <label><input type="checkbox" id="t-est"> Highlight buildings without a measured height <span class="sw" style="background:#e39a5c"></span></label>
+    <label><input type="checkbox" id="t-trees" checked> Trees</label>
+    <label><input type="checkbox" id="t-gen" checked> Include generated street trees</label>
+    <label><input type="checkbox" id="t-buses" checked> Buses</label>
+    <label><input type="checkbox" id="t-pois"> Cafés, restaurants, bars <span class="sw" style="background:#d9475b"></span></label>
+  </div>
+  <div>
+    <div class="label" style="margin-bottom:6px">Data</div>
+    <dl class="stats" id="stats"></dl>
+  </div>
+  <p class="foot">Buildings: Tel Aviv-Yafo municipality open GIS (layer 513), outside the city from OpenStreetMap. Trees: municipal tree survey (layer 628) and OSM, the rest placed by rule along streets and in parks. Streets, rail and land cover © OpenStreetMap contributors. Buses: Ministry of Transport SIRI via Open Bus.</p>
+</section>
+
+<section id="places" class="card" aria-label="Jump to"><div class="places" id="place-list"></div></section>
+<section id="info" class="card" hidden aria-live="polite"></section>
+<div id="hint" class="card">Drag to pan · right-drag to rotate · scroll to zoom</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const tick = () => new Promise((r) => setTimeout(r, 0)); // yield to the browser without waiting for a frame (frames pause in background tabs)
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const rand = rng(1909);
+
+// ------------------------------------------------------------------ load
+// start fetching live bus positions right away, in parallel with the city data (the feed can take 10-30 s to answer)
+let earlyLiveP = (async () => {
+  try {
+    const API0 = 'https://open-bus-stride-api.hasadna.org.il';
+    const snaps = await fetch(`${API0}/siri_snapshots/list?limit=6&order_by=id%20desc`).then((r) => r.json());
+    const sn = snaps.find((x) => x.etl_status === 'loaded') || snaps[0];
+    const [Y, Mo, Dd, h, mi] = sn.snapshot_id.split('/').map(Number), st = Date.UTC(Y, Mo - 1, Dd, h, mi);
+    let rows = [];
+    for (let off = 0; off < 60000; off += 5000) {
+      const q = new URLSearchParams({ limit: '5000', offset: String(off), recorded_at_time_from: new Date(st - 5 * 60e3).toISOString(), recorded_at_time_to: new Date(st + 2 * 60e3).toISOString(), lat__greater_or_equal: 32.022, lat__lower_or_equal: 32.152, lon__greater_or_equal: 34.728, lon__lower_or_equal: 34.86 });
+      const page = await fetch(`${API0}/siri_vehicle_locations/list?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      rows = rows.concat(page); if (page.length < 5000) break;
+    }
+    return rows;
+  } catch { return null; }
+})();
+const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b64.txt', roads: 'roads.b64.txt', graph: 'graph.b64.txt', trees: 'trees.b64.txt', points: 'points.b64.txt', addr: 'addr.b64.txt' };
+const fromB64 = (txt) => { const s = atob(txt.replace(/\s+/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+let loaded = 0;
+const setLoad = (msg, v) => { $('load-msg').textContent = msg; if (v != null) $('load-bar').value = v; };
+const D = Object.fromEntries(await Promise.all(Object.entries(FILES).map(async ([k, f]) => {
+  const r = await fetch(f); if (!r.ok) throw new Error(`${f}: ${r.status}`);
+  const v = f.endsWith('.json') ? await r.json() : fromB64(await r.text());
+  loaded++; setLoad(`Loading data ${loaded}/${Object.keys(FILES).length}`, loaded / Object.keys(FILES).length * 0.4);
+  return [k, v];
+})));
+const M = D.meta, QU = 1 / M.q;
+
+// ------------------------------------------------------------------ parse binaries
+function parseBuildings(buf) {
+  const dv = new DataView(buf), n = dv.getUint32(0, true), np = dv.getUint32(4, true);
+  const coords = new Int16Array(buf, 8 + 12 * n, np * 2);
+  const list = new Array(n); let off = 0;
+  for (let i = 0; i < n; i++) {
+    const o = 8 + i * 12;
+    const b = { i, h: dv.getUint16(o, true) / 10, year: dv.getUint16(o + 2, true), n: dv.getUint16(o + 4, true), floors: dv.getUint8(o + 6), style: dv.getUint8(o + 7), flags: dv.getUint16(o + 8, true), name: dv.getUint16(o + 10, true), off };
+    off += b.n; list[i] = b;
+  }
+  return { list, coords };
+}
+function parseRoads(buf) {
+  const dv = new DataView(buf), n = dv.getUint32(0, true), np = dv.getUint32(4, true);
+  const coords = new Int16Array(buf, 8 + 12 * n, np * 2);
+  const list = new Array(n); let off = 0;
+  for (let i = 0; i < n; i++) {
+    const o = 8 + i * 12;
+    const r = { i, cls: dv.getUint8(o), w: dv.getUint8(o + 1) / 4, lanes: dv.getUint8(o + 2), layer: dv.getInt8(o + 3), flags: dv.getUint16(o + 4, true), name: dv.getUint16(o + 6, true), n: dv.getUint16(o + 8, true), off };
+    off += r.n; list[i] = r;
+  }
+  return { list, coords };
+}
+const B = parseBuildings(D.buildings), R = parseRoads(D.roads);
+const ADDR = new Uint16Array(D.addr);
+const RC = M.roadClasses, rcls = (r) => RC[r.cls];
+const ptsOf = (obj, coords) => { const p = new Array(obj.n); for (let k = 0; k < obj.n; k++) p[k] = [coords[(obj.off + k) * 2] * QU, coords[(obj.off + k) * 2 + 1] * QU]; return p; };
+// world: x = east, z = -north
+
+// ------------------------------------------------------------------ renderer, scene, camera
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+$('scene').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 1.5, 30000);
+const controls = new MapControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.maxPolarAngle = 1.38; controls.minDistance = 25; controls.maxDistance = 9000; controls.screenSpacePanning = false;
+const START = M.places[0].p;
+controls.target.set(START[0], 0, -START[1]);
+camera.position.set(START[0] + 420, 460, -START[1] + 620);
+
+const hemi = new THREE.HemisphereLight(0xdfefff, 0xb9a98a, 1.0);
+const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.8;
+scene.add(hemi, sun, sun.target);
+const SUN_DIR = new THREE.Vector3();
+function flatLayer(m, y) { m.material.depthTest = false; m.material.depthWrite = false; m.renderOrder = -1000 + Math.round(y * 1000); m.position.y = 0; }
+
+// ------------------------------------------------------------------ ground and land cover
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshLambertMaterial({ color: 0xd9d2c3 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; flatLayer(ground, 0); scene.add(ground);
+const openSea = new THREE.Mesh(new THREE.PlaneGeometry(20000, 40000), new THREE.MeshPhongMaterial({ color: 0x3f7f9c, shininess: 60, specular: 0x6a8a99 }));
+openSea.rotation.x = -Math.PI / 2; openSea.position.set(-M.half[0] - 2000 - 10000 + 1, 0.02, 0); flatLayer(openSea, 0.02); scene.add(openSea);
+
+const AREA_STYLE = {
+  sea: [0x3f7f9c, 0.02], water: [0x4a8fab, 0.06], swimming_pool: [0x56b6d4, 0.07], marina: [0x4a8fab, 0.06],
+  beach: [0xe9dcb8, 0.03], sand: [0xe9dcb8, 0.03],
+  park: [0x9fbf73, 0.04], garden: [0xa7c47d, 0.045], garden_tlv: [0xa3c278, 0.045], village_green: [0xa3c278, 0.045], grass: [0xa8c67f, 0.045],
+  meadow: [0xb8c98a, 0.04], grassland: [0xb8c98a, 0.04], recreation_ground: [0xa3c278, 0.04], dog_park: [0xb1c48a, 0.05], playground: [0xd8c79a, 0.05],
+  pitch: [0x7fae5e, 0.055], golf_course: [0x93bd6c, 0.04], stadium: [0xb7b0a2, 0.045], track: [0xb5654a, 0.056],
+  wood: [0x7f9f5a, 0.04], forest: [0x7f9f5a, 0.04], scrub: [0xa6ae7c, 0.04], wetland: [0x95b08a, 0.04], nature_reserve: [0xa1b77c, 0.035],
+  cemetery: [0xb9bfa0, 0.04], construction: [0xc9b99a, 0.04], brownfield: [0xc6b99e, 0.04], railway: [0xbdb4a5, 0.035],
+  parking: [0xb3b2ae, 0.05], plaza: [0xd8d0c0, 0.05], pier: [0xc4c0b6, 0.065],
+};
+{
+  const byKind = new Map();
+  for (const a of D.areas) {
+    const st = AREA_STYLE[a.k]; if (!st) continue;
+    const toV = (flat) => { const v = []; for (let i = 0; i < flat.length; i += 2) v.push(new THREE.Vector2(flat[i], flat[i + 1])); return v; };
+    const shape = new THREE.Shape(toV(a.r[0]));
+    for (let h = 1; h < a.r.length; h++) shape.holes.push(new THREE.Path(toV(a.r[h])));
+    let g; try { g = new THREE.ShapeGeometry(shape); } catch { continue; }
+    g.deleteAttribute('uv'); g.deleteAttribute('normal');
+    if (!byKind.has(a.k)) byKind.set(a.k, []); byKind.get(a.k).push(g);
+  }
+  for (const [k, gs] of byKind) {
+    const g = mergeGeometries(gs); g.rotateX(-Math.PI / 2);
+    const n = new Float32Array(g.attributes.position.count * 3); for (let i = 1; i < n.length; i += 3) n[i] = 1;
+    g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+    const [color, y] = AREA_STYLE[k];
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    m.position.y = y; m.receiveShadow = true; m.userData.kind = 'area'; scene.add(m);
+    if (k === 'sea') { m.material = new THREE.MeshPhongMaterial({ color, shininess: 60, specular: 0x6a8a99, side: THREE.DoubleSide }); m.receiveShadow = false; }
+    flatLayer(m, y);
+  }
+}
+setLoad('Laying out streets…', 0.45); await tick();
+
+// ------------------------------------------------------------------ roads: sidewalks, asphalt, paths, markings, crossings
+const STREET = new Set(['primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'primary_link', 'secondary_link', 'tertiary_link', 'trunk', 'road']);
+const DRIVE = new Set([...STREET, 'motorway', 'motorway_link', 'trunk_link', 'service', 'busway', 'bus_guideway']);
+const WALK = new Set(['pedestrian', 'footway', 'path', 'steps', 'corridor', 'track']);
+class Strip { constructor() { this.pos = []; this.idx = []; this.n = 0; this.rid = []; } }
+const strips = { sidewalk: new Strip(), asphalt: new Strip(), motorway: new Strip(), walk: new Strip(), plazaWalk: new Strip(), cycle: new Strip(), mark: new Strip(), zebra: new Strip(), ballast: new Strip(), rail: new Strip(), tunnel: new Strip(), building: new Strip() };
+function ribbon(S, pts, w, rid = -1, y = 0) {
+  const n = pts.length; if (n < 2) return; const hw = w / 2; const base = S.n;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let d0x = p[0] - a[0], d0y = p[1] - a[1], d1x = b[0] - p[0], d1y = b[1] - p[1];
+    const l0 = Math.hypot(d0x, d0y) || 1, l1 = Math.hypot(d1x, d1y) || 1;
+    if (i === 0) { d0x = d1x; d0y = d1y; } if (i === n - 1) { d1x = d0x; d1y = d0y; }
+    const n0x = -d0y / (i === 0 ? l1 : l0), n0y = d0x / (i === 0 ? l1 : l0), n1x = -d1y / (i === n - 1 ? l0 : l1), n1y = d1x / (i === n - 1 ? l0 : l1);
+    let mx = n0x + n1x, my = n0y + n1y; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+    const s = hw / Math.max(0.35, mx * n1x + my * n1y);
+    S.pos.push(p[0] + mx * s, y, -(p[1] + my * s), p[0] - mx * s, y, -(p[1] - my * s)); S.rid.push(rid, rid);
+  }
+  for (let i = 0; i < n - 1; i++) { const a = base + i * 2; S.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  S.n += n * 2;
+}
+function disc(S, p, r, rid = -1, seg = 10) {
+  const c = S.n; S.pos.push(p[0], 0, -p[1]); S.rid.push(rid);
+  for (let k = 0; k < seg; k++) { const a = (k / seg) * Math.PI * 2; S.pos.push(p[0] + Math.cos(a) * r, 0, -(p[1] + Math.sin(a) * r)); S.rid.push(rid); }
+  for (let k = 0; k < seg; k++) S.idx.push(c, c + 1 + k, c + 1 + ((k + 1) % seg));
+  S.n += seg + 1;
+}
+function quad(S, cx, cy, ax, ay, len, wid) { // rectangle centred at c, long axis a (unit), dims len x wid
+  const nx = -ay, ny = ax, b = S.n, hl = len / 2, hw = wid / 2;
+  for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) S.pos.push(cx + ax * hl * s + nx * hw * t, 0, -(cy + ay * hl * s + ny * hw * t));
+  S.idx.push(b, b + 1, b + 2, b, b + 2, b + 3); S.n += 4;
+}
+function offsetLine(pts, off) {
+  const n = pts.length, out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    out[i] = [p[0] - (dy / l) * off, p[1] + (dx / l) * off];
+  }
+  return out;
+}
+function dashes(S, pts, dash, gap, wid) {
+  let phase = 0; const period = dash + gap;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1]; const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.01) continue;
+    const ax = (x1 - x0) / L, ay = (y1 - y0) / L; let s = 0;
+    while (s < L - 1e-6) {
+      const pos = phase % period;
+      if (pos < dash) { const run = Math.min(dash - pos, L - s); if (run > 0.15) quad(S, x0 + ax * (s + run / 2), y0 + ay * (s + run / 2), ax, ay, run, wid); s += run; phase += run; }
+      else { const run = Math.min(period - pos, L - s); s += run; phase += run; }
+    }
+  }
+}
+const roadEnds = new Map();
+R.list.forEach((r) => {
+  const c = rcls(r); const pts = ptsOf(r, R.coords); r.pts = pts;
+  if (r.flags & 4) return; // tunnels are not drawn
+  if (DRIVE.has(c)) {
+    const motor = c.startsWith('motorway') || c.startsWith('trunk');
+    if (STREET.has(c) && !motor) ribbon(strips.sidewalk, pts, r.w + (c === 'living_street' ? 2 : 6.4), r.i);
+    ribbon(motor ? strips.motorway : strips.asphalt, pts, r.w, r.i);
+    for (const e of [pts[0], pts[pts.length - 1]]) { const k = `${Math.round(e[0] * 2)},${Math.round(e[1] * 2)}`; const prev = roadEnds.get(k); if (!prev || prev.w < r.w) roadEnds.set(k, { p: e, w: r.w, sw: STREET.has(c) && !motor, motor, rid: r.i }); }
+    // markings
+    const lanes = r.lanes || 1, oneway = r.flags & 1;
+    if (r.w >= 6 && c !== 'service') {
+      if (!oneway && lanes >= 2) dashes(strips.mark, pts, motor || c === 'primary' ? 1e9 : 3, motor || c === 'primary' ? 0 : 5, 0.14);
+      const per = oneway ? lanes : Math.floor(lanes / 2);
+      for (let k = 1; k < per; k++) { const off = oneway ? -r.w / 2 + k * (r.w / lanes) : k * (r.w / lanes); dashes(strips.mark, offsetLine(pts, off), 3, 6, 0.12); if (!oneway) dashes(strips.mark, offsetLine(pts, -off), 3, 6, 0.12); }
+      if (motor || c === 'primary' || c === 'secondary') { dashes(strips.mark, offsetLine(pts, r.w / 2 - 0.35), 1e9, 0, 0.14); dashes(strips.mark, offsetLine(pts, -r.w / 2 + 0.35), 1e9, 0, 0.14); }
+    }
+  } else if (WALK.has(c)) {
+    ribbon(c === 'pedestrian' ? strips.plazaWalk : strips.walk, pts, r.w, r.i);
+  } else if (c === 'cycleway') {
+    ribbon(strips.cycle, pts, r.w, r.i);
+  }
+});
+for (const e of roadEnds.values()) { if (e.sw) disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); disc(e.motor ? strips.motorway : strips.asphalt, e.p, e.w / 2, e.rid, 12); }
+
+// crossings (zebra) and other points
+const PV = new DataView(D.points); const NP = PV.getUint32(0, true);
+const POINTS = [];
+for (let i = 0; i < NP; i++) {
+  const o = 4 + i * 10;
+  POINTS.push({ k: M.pointKinds[PV.getUint8(o)], x: PV.getInt16(o + 1, true) * QU, y: PV.getInt16(o + 3, true) * QU, a: (PV.getUint8(o + 5) / 255) * Math.PI, w: PV.getUint8(o + 6) / 4, name: PV.getUint16(o + 8, true) });
+}
+for (const p of POINTS) {
+  if (p.k !== 'crossing' || p.w < 3) continue;
+  const ax = Math.cos(p.a), ay = Math.sin(p.a); // road direction; stripes run along it, laid across the width
+  const nx = -ay, ny = ax;
+  for (let s = -p.w / 2 + 0.45; s <= p.w / 2 - 0.45; s += 1.0) quad(strips.zebra, p.x + nx * s, p.y + ny * s, ax, ay, 3.0, 0.5);
+}
+
+// rails
+for (const rl of M.rails) {
+  const pts = []; for (let i = 0; i < rl.p.length; i += 2) pts.push([rl.p[i], rl.p[i + 1]]);
+  if (rl.tunnel || rl.t === 'construction') continue; // underground and unbuilt track is not drawn
+  ribbon(strips.ballast, pts, rl.t === 'light_rail' ? 3.4 : 3.8);
+  ribbon(strips.rail, offsetLine(pts, 0.72), 0.12); ribbon(strips.rail, offsetLine(pts, -0.72), 0.12);
+  // sleepers
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.1) continue;
+    const ax = (x1 - x0) / L, ay = (y1 - y0) / L;
+    for (let s = 0.3; s < L; s += 0.75) quad(strips.rail, x0 + ax * s, y0 + ay * s, -ay, ax, 2.5, 0.22);
+  }
+}
+const STRIP_MAT = {
+  sidewalk: [0xc9c3b6, 0.08], walk: [0xd3c7ae, 0.1], plazaWalk: [0xd8cdb6, 0.1], cycle: [0xb4644e, 0.11], asphalt: [0x6e7277, 0.13], motorway: [0x62676c, 0.135],
+  ballast: [0x8e8579, 0.1], rail: [0x5a5753, 0.15], mark: [0xf2f2ec, 0.17], zebra: [0xf4f4ef, 0.175], tunnel: [0xd7192d, 0.2],
+};
+const roadMeshes = [];
+for (const [k, S] of Object.entries(strips)) {
+  if (!S.n || !STRIP_MAT[k]) continue;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3));
+  const n = new Float32Array(S.n * 3); for (let i = 1; i < n.length; i += 3) n[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  if (S.rid.length === S.n) g.setAttribute('rid', new THREE.Float32BufferAttribute(S.rid, 1));
+  g.setIndex(S.n > 65535 ? new THREE.Uint32BufferAttribute(S.idx, 1) : new THREE.Uint16BufferAttribute(S.idx, 1));
+  const [color, y] = STRIP_MAT[k];
+  const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, transparent: k === 'tunnel', opacity: k === 'tunnel' ? 0.55 : 1 });
+  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.kind = S.rid.length === S.n ? 'road' : 'deco'; flatLayer(m, y); scene.add(m);
+  if (m.userData.kind === 'road') roadMeshes.push(m);
+}
+setLoad('Raising buildings…', 0.55); await tick();
+
+// ------------------------------------------------------------------ buildings with procedural facades
+const facadeUniforms = { uNight: { value: 0 }, uSky: { value: new THREE.Color(0xbfd9e6) }, uAge: { value: 0 }, uEst: { value: 0 } };
+const FACADE_VERT_PARS = `attribute vec3 aWall; attribute vec4 aInfo; varying vec3 vWall; varying vec4 vInfo; varying vec3 vPosW;`;
+const FACADE_FRAG_PARS = `
+varying vec3 vWall; varying vec4 vInfo; varying vec3 vPosW; varying float vYear;
+uniform float uNight; uniform vec3 uSky; uniform float uAge; uniform float uEst;
+float h1(float n){ return fract(sin(n) * 43758.5453123); }
+float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float boxAA(vec2 p, vec4 r, vec2 fw){ vec2 a = smoothstep(r.xz - fw, r.xz + fw, p); vec2 b = 1.0 - smoothstep(r.yw - fw, r.yw + fw, p); return a.x * a.y * b.x * b.y; }
+vec3 palette(int s, float k){
+  if (s == 1) return mix(vec3(.86,.77,.60), vec3(.78,.68,.53), k);
+  if (s == 2) return mix(vec3(.95,.94,.90), vec3(.94,.90,.81), k);
+  if (s == 3) return mix(vec3(.87,.86,.81), vec3(.77,.76,.72), k);
+  if (s == 4) return mix(vec3(.89,.83,.71), vec3(.80,.79,.75), k);
+  if (s == 5) return mix(vec3(.95,.95,.94), vec3(.84,.86,.87), k);
+  if (s == 6) return mix(vec3(.30,.40,.47), vec3(.42,.50,.55), k);
+  if (s == 7) return mix(vec3(.78,.77,.73), vec3(.70,.70,.68), k);
+  if (s == 8) return mix(vec3(.66,.68,.70), vec3(.74,.70,.62), k);
+  if (s == 9) return vec3(.70,.70,.68);
+  if (s == 10) return vec3(.42,.50,.56);
+  if (s == 11) return vec3(.72,.72,.70);
+  return mix(vec3(.84,.83,.80), vec3(.76,.76,.74), k);
+}
+vec3 ageColor(float year){
+  if (year < 1.0) return vec3(.80,.80,.80);
+  if (year < 1931.0) return vec3(.80,.55,.30);
+  if (year < 1949.0) return vec3(.97,.96,.90);
+  if (year < 1972.0) return vec3(.55,.75,.85);
+  if (year < 2000.0) return vec3(.35,.55,.80);
+  return vec3(.20,.30,.65);
+}
+vec3 facadeEm = vec3(0.0);
+float glassAmt = 0.0;
+`;
+const FACADE_FRAG_MAIN = `
+{
+  int st = int(vInfo.x + 0.5); float seed = vInfo.y / 255.0; float floors = max(1.0, vInfo.z); float flags = vInfo.w;
+  bool pil = mod(flags, 2.0) > 0.5; bool estH = mod(floor(flags / 16.0), 2.0) > 0.5;
+  vec3 base = palette(st, seed);
+  vec3 col = base;
+  if (vWall.y < 0.0) {
+    float n = h2(floor(vPosW.xz * 1.3));
+    vec3 roof = mix(vec3(.80,.79,.76), vec3(.66,.66,.63), seed);
+    if (st == 6) roof = vec3(.50,.53,.56);
+    if (st == 8) roof = vec3(.60,.62,.64);
+    if (st == 1 && seed > .55) roof = vec3(.66,.38,.28);
+    col = roof * (0.94 + 0.06 * n);
+  } else {
+    float u = vWall.x, len = vWall.y, H = vWall.z, v = vPosW.y;
+    float fh = clamp(H / floors, 2.6, 4.8);
+    float fi = floor(v / fh), fv = fract(v / fh);
+    float cw = st == 2 ? 4.4 : st == 6 ? 1.6 : st == 7 ? 5.0 : st == 1 ? 3.0 : st == 5 ? 3.9 : 3.4;
+    float ncol = max(1.0, floor(len / cw + 0.35)); float cu = len / ncol;
+    float ci = floor(u / cu), fu = fract(u / cu);
+    vec2 fw = vec2(fwidth(u / cu), fwidth(v / fh)) * 0.8 + 1e-4;
+    float lod = smoothstep(0.18, 0.55, max(fw.x, fw.y));
+    float wh = h2(vec2(ci + seed * 131.0, fi + seed * 17.0));
+    vec3 glass = mix(vec3(.16,.21,.25), vec3(.30,.38,.44), h2(vec2(fi, seed * 33.0)));
+    float win = 0.0; vec3 winCol = glass; float coverage = .3;
+    bool shopFloor = fi < 0.5 && floors >= 3.0 && h1(seed * 91.0) < 0.5 && (st == 1 || st == 3 || st == 4 || st == 5 || st == 0);
+    if (st == 6) {
+      float mull = 1.0 - boxAA(fract(vec2(u / 1.5, v / fh)), vec4(.04, .96, .14, 1.0), fw * vec2(cu / 1.5, 1.0));
+      col = mix(glass * 1.1, vec3(.62,.66,.68), mull * .8);
+      glassAmt = 1.0 - mull; coverage = .85;
+      win = glassAmt; winCol = col;
+    } else if (st == 8) {
+      col = base * (0.9 + 0.1 * sin(u * 14.0));
+      coverage = 0.0;
+    } else if (st == 9) {
+      float slab = 1.0 - step(.14, fv);
+      col = mix(vec3(.18,.18,.17), vec3(.72,.72,.70), slab);
+      if (seed > .45) col = mix(col, vec3(.22,.45,.32), .75);
+      coverage = .6;
+    } else if (st == 10) {
+      col = mix(vec3(.55,.62,.66), vec3(.25,.3,.33), step(.3, v / H)); glassAmt = .6; coverage = 0.0;
+    } else if (st != 11) {
+      vec4 r = vec4(.2, .8, .3, .8);
+      if (st == 1) r = vec4(.3, .7, .22, .82);
+      if (st == 2) r = vec4(.06, .94, .46, .8);
+      if (st == 3) r = vec4(.2, .8, .3, .8);
+      if (st == 4) r = vec4(.18, .82, .28, .8);
+      if (st == 5) r = vec4(.08, .92, .12, .92);
+      if (st == 7) r = vec4(.05, .95, .4, .78);
+      if (st == 0) r = vec4(.22, .78, .32, .78);
+      coverage = (r.y - r.x) * (r.w - r.z);
+      win = boxAA(vec2(fu, fv), r, fw);
+      // shutters (tris) on residential styles
+      if (st == 3 || st == 4 || st == 0 || st == 1) {
+        float closed = wh * (st == 1 ? .9 : .7);
+        float ty = (r.w - fv) / (r.w - r.z);
+        float slat = 0.85 + 0.15 * step(.5, fract(v * 11.0));
+        vec3 shutter = st == 1 ? mix(vec3(.34,.45,.37), vec3(.55,.40,.30), step(.5, seed)) : vec3(.83,.82,.78) * slat;
+        winCol = mix(glass, shutter, step(ty, closed));
+      }
+      // balconies: Bauhaus ribbons and modern glass rails
+      if (st == 2) {
+        float slabTop = .40, shadowB = .46;
+        float para = 1.0 - step(slabTop, fv);
+        float shadow = step(slabTop, fv) * (1.0 - step(shadowB, fv));
+        col = mix(col, col * 1.03, para);
+        col = mix(col, col * .62, shadow * (mod(ci + fi, 2.0) < 1.0 ? 1.0 : .6));
+      }
+      if (st == 5) {
+        float rail = 1.0 - step(.3, fv);
+        float bal = mod(ci, 2.0) < 1.0 ? 1.0 : 0.0;
+        winCol = mix(glass, glass * .8 + vec3(.15,.2,.22) * .3, rail);
+        col = mix(col, col * .7, rail * bal * .6);
+      }
+      if (st == 4) col *= 0.96 + 0.04 * step(.5, fract(v / 0.6)) ;
+      if (st == 3 && wh > .72 && fi > 0.5) { float ac = boxAA(vec2(fu, fv), vec4(.66, .86, .06, .22), fw); col = mix(col, vec3(.85,.85,.83), ac); }
+      col = mix(col, winCol, win);
+      glassAmt = win;
+    }
+    // ground floor: shop fronts or pilotis
+    if (fi < 0.5 && st != 6 && st != 8 && st != 10 && st != 11) {
+      if (pil) {
+        float column = 1.0 - boxAA(vec2(fu, fv), vec4(.12, .88, -.1, 1.1), fw);
+        float lobby = boxAA(vec2(fu, fv), vec4(.38, .62, .02, .9), fw);
+        col = mix(base * .32, base * .95, column);
+        col = mix(col, glass * 1.4, lobby * step(.5, h1(ci + seed * 7.0)));
+        glassAmt = 0.0;
+      } else if (shopFloor) {
+        float shop = boxAA(vec2(fu, fv), vec4(.05, .95, .06, .78), fw);
+        float sign = boxAA(vec2(fu, fv), vec4(.05, .95, .82, .97), fw);
+        vec3 signCol = 0.55 + 0.45 * cos(6.2831 * (h1(ci + seed * 51.0) + vec3(0., .33, .67)));
+        col = mix(col, vec3(.14,.17,.19), shop); col = mix(col, signCol * .85, sign);
+        glassAmt = shop;
+      }
+    }
+    if (v > H - 0.8 && st != 6) { col = base * 1.02; glassAmt = 0.0; }
+    if (st == 1 && v > H - 1.4 && v < H - 0.9) col = base * .78;
+    // ambient occlusion at corners and near the ground
+    float ao = mix(0.84, 1.0, smoothstep(0.0, 0.9, min(u, len - u))) * mix(0.72, 1.0, smoothstep(0.0, 1.8, v));
+    vec3 avg = mix(base, glass, coverage * .8);
+    col = mix(col, avg, lod) * ao;
+    // night windows
+    float litP = st == 6 ? .45 : .38;
+    float lit = step(wh, litP) * glassAmt;
+    vec3 warm = mix(vec3(1., .78, .45), vec3(.75, .88, 1.), step(.8, h1(wh * 77.0)));
+    facadeEm = mix(lit * warm, warm * litP * coverage * .9, lod) * uNight;
+    if (fi < 0.5 && shopFloor) facadeEm += vec3(1., .85, .6) * glassAmt * uNight * 1.3;
+  }
+  if (uAge > 0.5) col = ageColor(vYear) * (vWall.y < 0.0 ? 0.9 : 1.0);
+  if (uEst > 0.5 && estH) col = mix(col, vec3(.89,.6,.36), .75);
+  diffuseColor.rgb = col;
+}
+`;
+const facadeMat = new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide });
+facadeMat.onBeforeCompile = (sh) => {
+  Object.assign(sh.uniforms, facadeUniforms);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${FACADE_VERT_PARS}\nattribute float aYear; varying float vYear;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWall = aWall; vInfo = aInfo; vYear = aYear; vPosW = (modelMatrix * vec4(position, 1.0)).xyz;`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${FACADE_FRAG_PARS}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>\n${FACADE_FRAG_MAIN}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += facadeEm;
+      { float fr = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0); totalEmissiveRadiance += uSky * fr * glassAmt * 0.35 * (1.0 - uNight * .7); }`);
+};
+const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+
+const TILE = 900;
+const tileKey = (x, y) => `${Math.floor(x / TILE)},${Math.floor(y / TILE)}`;
+const tiles = new Map(); // key -> {cx, cy, buildings: [], trees: []}
+const getTile = (x, y) => { const k = tileKey(x, y); let t = tiles.get(k); if (!t) { t = { k, cx: (Math.floor(x / TILE) + 0.5) * TILE, cy: (Math.floor(y / TILE) + 0.5) * TILE, buildings: [], trees: [], meshes: [], treeMeshes: [] }; tiles.set(k, t); } return t; };
+const BCELL = 50, bgrid = new Map();
+for (const b of B.list) {
+  const p = ptsOf(b, B.coords); b.pts = p;
+  let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of p) { cx += q[0]; cy += q[1]; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+  b.cx = cx / p.length; b.cy = cy / p.length; b.bb = [x0, y0, x1, y1];
+  getTile(b.cx, b.cy).buildings.push(b);
+  if (b.h > 4 && b.style !== 10) for (let gx2 = Math.floor(x0 / BCELL); gx2 <= Math.floor(x1 / BCELL); gx2++) for (let gy2 = Math.floor(y0 / BCELL); gy2 <= Math.floor(y1 / BCELL); gy2++) { const k = gx2 * 100003 + gy2; let a = bgrid.get(k); if (!a) bgrid.set(k, (a = [])); a.push(b); }
+}
+function underBuilding(x, y) { // a bus inside a terminal or a passage under a building is hidden from view
+  const a = bgrid.get(Math.floor(x / BCELL) * 100003 + Math.floor(y / BCELL)); if (!a) return false;
+  for (const b of a) {
+    if (x < b.bb[0] || x > b.bb[2] || y < b.bb[1] || y > b.bb[3]) continue;
+    const p = b.pts; let c = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; }
+    if (c) return true;
+  }
+  return false;
+}
+const signedArea = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; };
+const roofSpots = [];
+function buildBuildingTile(t) {
+  let nv = 0, ni = 0; const tris = [];
+  for (const b of t.buildings) {
+    if (signedArea(b.pts) < 0) b.pts.reverse();
+    let f; try { f = THREE.ShapeUtils.triangulateShape(b.pts.map((q) => new THREE.Vector2(q[0], q[1])), []); } catch { f = []; }
+    tris.push(f); nv += b.pts.length * 4 + b.pts.length; ni += b.pts.length * 6 + f.length * 3;
+  }
+  const pos = new Float32Array(nv * 3), wall = new Float32Array(nv * 3), info = new Uint8Array(nv * 4), year = new Float32Array(nv), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const starts = new Int32Array(t.buildings.length + 1);
+  let v = 0, ii = 0;
+  t.buildings.forEach((b, bi) => {
+    starts[bi] = v;
+    const p = b.pts, n = p.length, h = Math.max(2.2, b.h), seed = Math.floor(rand() * 255);
+    const setInfo = (k) => { info[k * 4] = b.style; info[k * 4 + 1] = seed; info[k * 4 + 2] = b.floors; info[k * 4 + 3] = b.flags & 255; year[k] = b.year; };
+    for (let i = 0; i < n; i++) {
+      const a = p[i], c = p[(i + 1) % n], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      const corners = [[a, 0, 0], [c, 0, len], [c, h, len], [a, h, 0]];
+      for (const [q, y, u] of corners) { pos.set([q[0], y, -q[1]], v * 3); wall.set([u, len, h], v * 3); setInfo(v); v++; }
+      const o = v - 4; idx.set([o, o + 1, o + 2, o, o + 2, o + 3], ii); ii += 6;
+    }
+    const r0 = v;
+    for (let i = 0; i < n; i++) { pos.set([p[i][0], h, -p[i][1]], v * 3); wall.set([0, -1, h], v * 3); setInfo(v); v++; }
+    for (const f of tris[bi]) { idx.set([r0 + f[0], r0 + f[1], r0 + f[2]], ii); ii += 3; }
+    // roof furniture: solar water heaters on residential roofs, machine rooms on mid-rises
+    const A = Math.abs(signedArea(p));
+    if (b.style >= 1 && b.style <= 5 && A > 70 && h < 45) roofSpots.push({ b, h, A, t });
+  });
+  starts[t.buildings.length] = v;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aWall', new THREE.BufferAttribute(wall, 3));
+  g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4));
+  g.setAttribute('aYear', new THREE.BufferAttribute(year, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, facadeMat); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depthMat;
+  m.userData = { kind: 'building', tile: t, starts }; scene.add(m); t.meshes.push(m);
+}
+const tileList = [...tiles.values()].sort((a, b) => Math.hypot(a.cx - START[0], a.cy - START[1]) - Math.hypot(b.cx - START[0], b.cy - START[1]));
+for (let i = 0; i < tileList.length; i++) {
+  if (tileList[i].buildings.length) buildBuildingTile(tileList[i]);
+  if (i % 6 === 5) { setLoad(`Raising buildings ${Math.round((i / tileList.length) * 100)}%`, 0.55 + 0.25 * (i / tileList.length)); await tick(); }
+}
+
+// roof furniture (instanced)
+const dummy = new THREE.Object3D();
+{
+  const inPoly = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const heaters = [], rooms = [];
+  for (const s of roofSpots) {
+    const { b, h, A } = s; const k = Math.min(6, 1 + Math.floor(A / 180));
+    for (let j = 0; j < k; j++) { const x = b.cx + (rand() - 0.5) * Math.min(14, Math.sqrt(A) * 0.6), y = b.cy + (rand() - 0.5) * Math.min(14, Math.sqrt(A) * 0.6); if (inPoly(x, y, b.pts)) heaters.push([x, h, y]); }
+    if (b.floors >= 4 && A > 120 && inPoly(b.cx, b.cy, b.pts)) rooms.push([b.cx, h, b.cy, 2.2 + rand() * 1.5]);
+  }
+  const panel = new THREE.BoxGeometry(1.0, 0.07, 1.9); panel.rotateX(-0.6); panel.translate(0, 0.75, 0.25);
+  const tank = new THREE.CylinderGeometry(0.3, 0.3, 1.4, 8); tank.rotateZ(Math.PI / 2); tank.translate(0, 1.45, -0.55);
+  const heaterGeo = mergeGeometries([panel.toNonIndexed(), tank.toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; }), true);
+  const hm = new THREE.InstancedMesh(heaterGeo, [new THREE.MeshLambertMaterial({ color: 0x2b3f63 }), new THREE.MeshLambertMaterial({ color: 0xf1f1ee })], heaters.length);
+  heaters.forEach(([x, h, y], i) => { dummy.position.set(x, h, -y); dummy.rotation.set(0, (rand() - 0.5) * 0.4, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); hm.setMatrixAt(i, dummy.matrix); });
+  hm.castShadow = true; scene.add(hm);
+  const roomGeo = new THREE.BoxGeometry(1, 1, 1); roomGeo.translate(0, 0.5, 0);
+  const rm = new THREE.InstancedMesh(roomGeo, new THREE.MeshLambertMaterial({ color: 0xd9d6cf }), rooms.length);
+  rooms.forEach(([x, h, y, s], i) => { dummy.position.set(x, h, -y); dummy.rotation.set(0, rand() * 3, 0); dummy.scale.set(s, 2.4, s * 1.2); dummy.updateMatrix(); rm.setMatrixAt(i, dummy.matrix); });
+  rm.castShadow = true; scene.add(rm);
+  M.counts.heaters = heaters.length;
+}
+setLoad('Planting trees…', 0.82); await tick();
+
+// ------------------------------------------------------------------ trees by species
+function colored(geo, hex) { const g = geo.index ? geo.toNonIndexed() : geo; g.deleteAttribute('uv'); const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
+const trunk = (h, r) => { const g = new THREE.CylinderGeometry(r * 0.8, r, h, 5); g.translate(0, h / 2, 0); return g; };
+const blob = (r, sy, y, detail = 0) => { const g = new THREE.IcosahedronGeometry(r, detail); g.scale(1, sy, 1); g.translate(0, y, 0); return g; };
+function palm(h, fronds, len, droop, color) {
+  const parts = [colored(trunk(h, 0.28), 0x8d7b66)];
+  for (let k = 0; k < fronds; k++) {
+    const g = new THREE.ConeGeometry(0.42, len, 3); g.translate(0, len / 2, 0); g.scale(1, 1, 0.25);
+    g.rotateZ(-(Math.PI / 2 - droop)); g.rotateY((k / fronds) * Math.PI * 2 + (k % 2) * 0.2); g.translate(0, h, 0);
+    parts.push(colored(g, color));
+  }
+  parts.push(colored(blob(0.7, 1, h, 0), color));
+  return mergeGeometries(parts);
+}
+const SPECIES_GEO = [
+  mergeGeometries([colored(trunk(2.6, 0.22), 0x6f5643), colored(blob(2.6, 0.85, 4.4), 0x5f8a45)]), // broad
+  mergeGeometries([colored(blob(1.2, 1.3, 11.2), 0x6b5a45), palm(12.5, 9, 2.4, 0.2, 0x6f9a4a)]), // fan palm
+  palm(7.5, 12, 4.2, 0.45, 0x6c8f45), // date palm
+  mergeGeometries([colored(trunk(1.7, 0.28), 0x6f5f50), colored(blob(2.1, 0.8, 3.0), 0x8a9a72)]), // olive
+  mergeGeometries([colored(trunk(1, 0.2), 0x5a4a3a), colored((() => { const g = new THREE.ConeGeometry(1.1, 9, 6); g.translate(0, 5.3, 0); return g; })(), 0x36552f)]), // cypress
+  mergeGeometries([colored(trunk(8, 0.32), 0xc9c2b4), colored(blob(3.0, 0.9, 9.5), 0x7f9a6a), colored(blob(2.2, 0.9, 7.2), 0x7f9a6a)]), // eucalyptus
+  mergeGeometries([colored(trunk(2.8, 0.4), 0x6c6155), colored(blob(4.3, 0.62, 5.0, 1), 0x3f6b34)]), // ficus
+  mergeGeometries([colored(trunk(3, 0.25), 0x6a5545), colored(blob(3.2, 0.6, 5.0), 0x6f8c55)]), // jacaranda
+  mergeGeometries([colored(blob(1.8, 0.7, 1.4), 0x7b8c55), colored(blob(1.4, 0.7, 2.2), 0x8a9a62)]), // acacia / tamarisk
+  mergeGeometries([colored(trunk(6.5, 0.3), 0x7a5a45), colored(blob(4.2, 0.38, 7.4, 1), 0x4f6e3c)]), // stone pine
+  mergeGeometries([colored(trunk(2.6, 0.3), 0x6f5643), colored(blob(4.0, 0.42, 4.2, 1), 0x5f8f3f)]), // poinciana
+];
+const SPECIES_LABEL = ['Broadleaf street tree', 'Washingtonia fan palm', 'Date palm', 'Olive', 'Italian cypress', 'Eucalyptus', 'Ficus', 'Jacaranda', 'Acacia / tamarisk', 'Stone pine', 'Royal poinciana'];
+const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+const TV = new DataView(D.trees); const NT = TV.getUint32(0, true);
+for (let i = 0; i < NT; i++) { const o = 4 + i * 6; const x = TV.getInt16(o, true) * QU, y = TV.getInt16(o + 2, true) * QU; getTile(x, y).trees.push([x, y, TV.getUint8(o + 4), TV.getUint8(o + 5)]); }
+const treeTint = new THREE.Color();
+for (const t of tiles.values()) {
+  if (!t.trees.length) continue;
+  for (const gen of [false, true]) {
+    const bySp = new Map();
+    for (const tr of t.trees) { if ((tr[3] === 0) !== gen) continue; if (!bySp.has(tr[2])) bySp.set(tr[2], []); bySp.get(tr[2]).push(tr); }
+    for (const [sp, list] of bySp) {
+      const m = new THREE.InstancedMesh(SPECIES_GEO[sp] || SPECIES_GEO[0], treeMat, list.length);
+      list.forEach(([x, y], i) => {
+        const s = 0.75 + rand() * 0.55; dummy.position.set(x, 0, -y); dummy.rotation.set(0, rand() * 6.28, 0); dummy.scale.set(s, s * (0.9 + rand() * 0.25), s); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+        treeTint.setHSL(0, 0, 0.85 + rand() * 0.3); m.setColorAt(i, treeTint);
+      });
+      m.castShadow = true; m.userData = { kind: 'tree', sp, gen, list }; m.computeBoundingSphere(); scene.add(m); t.treeMeshes.push(m);
+    }
+  }
+}
+setLoad('Placing street furniture…', 0.88); await tick();
+
+// ------------------------------------------------------------------ street furniture: bus stops, signals, lamps, POIs
+function instanced(list, geo, mat, kind, rotOf) {
+  const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); m.count = list.length;
+  list.forEach((p, i) => { dummy.position.set(p.x, 0, -p.y); dummy.rotation.set(0, rotOf ? rotOf(p) : 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); });
+  m.castShadow = true; m.userData = { kind, list }; scene.add(m); return m;
+}
+const boxAt = (w, h, d, x = 0, y = 0, z = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(x, y + h / 2, z); return g; };
+const shelterGeo = mergeGeometries([
+  colored(boxAt(4.2, 0.16, 1.9, 0, 2.6, 0), 0x2f5d8a), colored(boxAt(4.0, 2.3, 0.06, 0, 0.3, -0.85), 0xa9c4d4), colored(boxAt(0.06, 2.3, 1.5, -2.0, 0.3, -0.1), 0xa9c4d4),
+  colored(boxAt(0.12, 2.6, 0.12, -2.0, 0, -0.85), 0x2f3a42), colored(boxAt(0.12, 2.6, 0.12, 2.0, 0, -0.85), 0x2f3a42), colored(boxAt(3.4, 0.45, 0.5, 0, 0.45, -0.55), 0x7d8b93),
+  colored(boxAt(0.1, 3.8, 0.1, 2.5, 0, 0.7), 0x2f3a42), colored(boxAt(0.9, 0.9, 0.08, 2.5, 3.2, 0.7), 0x1f6fb4), colored(boxAt(0.5, 0.3, 0.09, 2.5, 3.5, 0.7), 0xffffff)]);
+const signalGeo = mergeGeometries([colored(boxAt(0.18, 4.2, 0.18), 0x2f3438), colored(boxAt(0.35, 1.0, 0.3, 0, 3.4, 0.2), 0x23272a)]);
+const benchGeo = colored(boxAt(1.8, 0.45, 0.55), 0x8a6446);
+const bikeGeo = mergeGeometries([colored(boxAt(4, 0.9, 0.9), 0x3aaa35), colored(boxAt(0.4, 1.6, 0.4, -2.2, 0, 0), 0x2a7d26)]);
+const poiGeo = colored(boxAt(1.4, 1.4, 1.4, 0, 1.2), 0xd9475b);
+const stationGeo = colored(boxAt(6, 4, 6), 0xd7192d);
+const furnMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const byK = (ks) => POINTS.filter((p) => ks.includes(p.k));
+
+// ------------------------------------------------------------------ road graph for map matching (also orients bus stops)
+const GV = new DataView(D.graph); const GN = GV.getUint32(0, true), GE = GV.getUint32(4, true);
+const gx = new Float32Array(GN), gy = new Float32Array(GN);
+for (let i = 0; i < GN; i++) { gx[i] = GV.getInt16(8 + i * 4, true) * QU; gy[i] = GV.getInt16(10 + i * 4, true) * QU; }
+const ea = new Uint32Array(GE), eb = new Uint32Array(GE), ed = new Uint8Array(GE), ec = new Uint8Array(GE), elen = new Float32Array(GE), elanes = new Uint8Array(GE), ew = new Float32Array(GE);
+const EO = 8 + GN * 4;
+for (let i = 0; i < GE; i++) { const o = EO + i * 12; ea[i] = GV.getUint32(o, true); eb[i] = GV.getUint32(o + 4, true); ed[i] = GV.getUint8(o + 8); ec[i] = GV.getUint8(o + 9); elanes[i] = GV.getUint8(o + 10); ew[i] = GV.getUint8(o + 11) / 4; elen[i] = Math.hypot(gx[eb[i]] - gx[ea[i]], gy[eb[i]] - gy[ea[i]]) || 0.01; }
+// adjacency (CSR): moves from node -> (edge, forward)
+const deg = new Uint32Array(GN + 1);
+for (let i = 0; i < GE; i++) { deg[ea[i]]++; if (!ed[i]) deg[eb[i]]++; }
+const adjStart = new Uint32Array(GN + 1); for (let i = 0; i < GN; i++) adjStart[i + 1] = adjStart[i] + deg[i];
+const adjE = new Int32Array(adjStart[GN]); const fill = adjStart.slice(0, GN);
+for (let i = 0; i < GE; i++) { adjE[fill[ea[i]]++] = i + 1; if (!ed[i]) adjE[fill[eb[i]]++] = -(i + 1); }
+// any-direction adjacency for fallback routing
+const adjAllStart = new Uint32Array(GN + 1); { const d2 = new Uint32Array(GN); for (let i = 0; i < GE; i++) { d2[ea[i]]++; d2[eb[i]]++; } for (let i = 0; i < GN; i++) adjAllStart[i + 1] = adjAllStart[i] + d2[i]; }
+const adjAll = new Int32Array(adjAllStart[GN]); { const f2 = adjAllStart.slice(0, GN); for (let i = 0; i < GE; i++) { adjAll[f2[ea[i]]++] = i + 1; adjAll[f2[eb[i]]++] = -(i + 1); } }
+const ECELL = 40, egrid = new Map();
+for (let i = 0; i < GE; i++) {
+  const x0 = Math.min(gx[ea[i]], gx[eb[i]]), x1 = Math.max(gx[ea[i]], gx[eb[i]]), y0 = Math.min(gy[ea[i]], gy[eb[i]]), y1 = Math.max(gy[ea[i]], gy[eb[i]]);
+  for (let cx = Math.floor(x0 / ECELL); cx <= Math.floor(x1 / ECELL); cx++) for (let cy = Math.floor(y0 / ECELL); cy <= Math.floor(y1 / ECELL); cy++) { const k = cx * 100003 + cy; let a = egrid.get(k); if (!a) egrid.set(k, (a = [])); a.push(i); }
+}
+function nearEdges(x, y, r) {
+  const out = [], seen = new Set();
+  for (let cx = Math.floor((x - r) / ECELL); cx <= Math.floor((x + r) / ECELL); cx++) for (let cy = Math.floor((y - r) / ECELL); cy <= Math.floor((y + r) / ECELL); cy++) {
+    const a = egrid.get(cx * 100003 + cy); if (!a) continue;
+    for (const e of a) {
+      if (seen.has(e)) continue; seen.add(e);
+      const ax = gx[ea[e]], ay = gy[ea[e]], bx = gx[eb[e]], by = gy[eb[e]], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); const px = ax + dx * t, py = ay + dy * t; const d = Math.hypot(x - px, y - py);
+      if (d <= r) out.push({ e, t, px, py, d, dx: dx / Math.sqrt(L2), dy: dy / Math.sqrt(L2) });
+    }
+  }
+  return out;
+}
+const busStops = M.stops.map(([x, y, name, code, addr]) => ({ x, y, name, code, addr, rot: 0 }));
+{
+  const SC = 40, sgrid = new Map();
+  for (const r of R.list) {
+    const c = rcls(r); if (!DRIVE.has(c) || (r.flags & 4)) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) { const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1];
+      for (let cx = Math.floor(Math.min(ax, bx) / SC); cx <= Math.floor(Math.max(ax, bx) / SC); cx++) for (let cy = Math.floor(Math.min(ay, by) / SC); cy <= Math.floor(Math.max(ay, by) / SC); cy++) { const k = cx * 100003 + cy; let a = sgrid.get(k); if (!a) sgrid.set(k, (a = [])); a.push([ax, ay, bx, by, r.w]); } }
+  }
+  for (const st of busStops) {
+    let best = null, bd = 35;
+    for (let cx = Math.floor((st.x - 35) / SC); cx <= Math.floor((st.x + 35) / SC); cx++) for (let cy = Math.floor((st.y - 35) / SC); cy <= Math.floor((st.y + 35) / SC); cy++) for (const sg of sgrid.get(cx * 100003 + cy) || []) {
+      const [ax, ay, bx, by, w] = sg, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((st.x - ax) * dx + (st.y - ay) * dy) / L2));
+      const px = ax + dx * t, py = ay + dy * t, d = Math.hypot(st.x - px, st.y - py) - w / 2; if (d < bd) { bd = d; best = { px, py, dx, dy, w }; }
+    }
+    if (!best) { st.hidden = underBuilding(st.x, st.y); continue; }
+    const L = Math.hypot(best.dx, best.dy) || 1, ux = best.dx / L, uy = best.dy / L, nx = -uy, ny = ux;
+    const side0 = (st.x - best.px) * nx + (st.y - best.py) * ny >= 0 ? 1 : -1;
+    const clearOfRoads = (x, y) => { // metres from the nearest road edge (negative = on the road)
+      let m = 99; for (let cx = Math.floor((x - 25) / SC); cx <= Math.floor((x + 25) / SC); cx++) for (let cy = Math.floor((y - 25) / SC); cy <= Math.floor((y + 25) / SC); cy++) for (const [ax, ay, bx, by, w] of sgrid.get(cx * 100003 + cy) || []) {
+        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); m = Math.min(m, Math.hypot(x - ax - dx * t, y - ay - dy * t) - w / 2); }
+      return m;
+    };
+    let placed = null;
+    for (const shift of [0, 6, -6, 12, -12, 20, -20]) { for (const sd of [side0, -side0]) { for (const extra of [2.0, 3.0]) {
+      const x = best.px + ux * shift + nx * (best.w / 2 + extra) * sd, y = best.py + uy * shift + ny * (best.w / 2 + extra) * sd;
+      if (!underBuilding(x, y) && clearOfRoads(x, y) > 0.9) { placed = { x, y, sd }; break; } } if (placed) break; } if (placed) break; }
+    if (!placed) { st.hidden = true; continue; } // no free curb nearby (inside a terminal, under a building): not drawn
+    st.x = placed.x; st.y = placed.y; st.rot = Math.atan2(uy, ux) + (placed.sd > 0 ? 0 : Math.PI);
+  }
+}
+const stopRot = (p) => { const c = nearEdges(p.x, p.y, 25).sort((a, b) => a.d - b.d)[0]; if (!c) return 0; const side = (p.x - c.px) * -c.dy + (p.y - c.py) * c.dx > 0 ? 1 : -1; return Math.atan2(c.dy, c.dx) + (side > 0 ? 0 : Math.PI); };
+const shownStops = busStops.filter((p) => !p.hidden);
+const stopMesh = instanced(shownStops, shelterGeo, furnMat, 'busstop', (p) => p.rot);
+
+// traffic lights are mapped on the road centreline: stand a pole on each curb instead, facing the traffic
+const signalPoles = [];
+for (const p of byK(['traffic_signals'])) {
+  const w = p.w || 7, nx = -Math.sin(p.a), ny = Math.cos(p.a);
+  for (const sd of [1, -1]) { const x = p.x + nx * (w / 2 + 0.9) * sd, y = p.y + ny * (w / 2 + 0.9) * sd; if (!underBuilding(x, y)) signalPoles.push({ x, y, rot: p.a + (sd > 0 ? Math.PI / 2 : -Math.PI / 2) }); }
+}
+instanced(signalPoles, signalGeo, furnMat, 'signal', (p) => p.rot);
+instanced(byK(['bench']), benchGeo, furnMat, 'bench');
+instanced(byK(['bicycle_rental']), bikeGeo, furnMat, 'bike');
+const poiMesh = instanced(byK(['cafe', 'restaurant', 'bar', 'fast_food']), poiGeo, furnMat, 'poi'); poiMesh.visible = false;
+
+// street lamps: glow sprites along streets, lit at dusk and night
+const lampPos = [];
+for (const r of R.list) {
+  const c = rcls(r); if (!DRIVE.has(c) || c === 'service' || (r.flags & 4)) continue;
+  const off = r.w / 2 + 1.2; let carry = 0;
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const [x0, y0] = r.pts[i], [x1, y1] = r.pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.1) continue;
+    const ax = (x1 - x0) / L, ay = (y1 - y0) / L; let s = carry;
+    while (s < L) { const side = (Math.floor(s / 30) % 2) ? 1 : -1; lampPos.push(x0 + ax * s - ay * off * side, 7, -(y0 + ay * s + ax * off * side)); s += 32; }
+    carry = s - L;
+  }
+}
+const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,236,190,1)'); g.addColorStop(0.25, 'rgba(255,200,120,.55)'); g.addColorStop(1, 'rgba(255,170,80,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const lampGeo = new THREE.BufferGeometry(); lampGeo.setAttribute('position', new THREE.Float32BufferAttribute(lampPos, 3));
+const lamps = new THREE.Points(lampGeo, new THREE.PointsMaterial({ map: glowTex, size: 9, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+lamps.visible = false; scene.add(lamps);
+
+// ------------------------------------------------------------------ buses: map matching onto the road graph
+class Heap { constructor() { this.k = []; this.v = []; } push(k, v) { const K = this.k, V = this.v; let i = K.length; K.push(k); V.push(v); while (i > 0) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; } pop() { const K = this.k, V = this.v, top = V[0], last = K.length - 1, lk = K[last], lv = V[last]; K.pop(); V.pop(); if (last > 0) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= last) break; if (c + 1 < last && K[c + 1] < K[c]) c++; if (K[c] >= lk) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = lk; V[i] = lv; } return top; } get size() { return this.k.length; } }
+const dist = new Float64Array(GN).fill(Infinity), prevE = new Int32Array(GN), touched = [];
+function route(A, Bc, strict) {
+  // returns {cost, pts} following road edges from projection A to projection Bc
+  const same = A.e === Bc.e;
+  if (same && (Bc.t >= A.t || !ed[A.e] || !strict)) return { cost: Math.abs(Bc.t - A.t) * elen[A.e], pts: [[A.px, A.py], [Bc.px, Bc.py]], segE: [A.e] };
+  for (const n of touched) dist[n] = Infinity; touched.length = 0;
+  const h = new Heap();
+  const hx = Bc.px, hy = Bc.py, heur = (n) => Math.hypot(gx[n] - hx, gy[n] - hy);
+  const seed = (n, c, e) => { if (c < dist[n]) { if (dist[n] === Infinity) touched.push(n); dist[n] = c; prevE[n] = e; h.push(c + heur(n), n); } };
+  seed(eb[A.e], (1 - A.t) * elen[A.e], 0); if (!ed[A.e] || !strict) seed(ea[A.e], A.t * elen[A.e], 0);
+  const tgtA = ea[Bc.e], tgtB = eb[Bc.e], costA = Bc.t * elen[Bc.e], costB = (1 - Bc.t) * elen[Bc.e], canB = !ed[Bc.e] || !strict;
+  const limit = Math.hypot(Bc.px - A.px, Bc.py - A.py) * 3 + 600;
+  let best = Infinity, bestN = -1, it = 0;
+  const S = strict ? adjStart : adjAllStart, ADJ = strict ? adjE : adjAll;
+  while (h.size && it++ < 6000) {
+    const f0 = h.k[0], n = h.pop(); const d0 = dist[n]; if (f0 > d0 + heur(n) + 1e-6) continue; if (f0 > limit || f0 >= best) break;
+    if (n === tgtA && d0 + costA < best) { best = d0 + costA; bestN = n; }
+    if (canB && n === tgtB && d0 + costB < best) { best = d0 + costB; bestN = n; }
+    for (let k = S[n]; k < S[n + 1]; k++) { const se = ADJ[k], e = Math.abs(se) - 1, m = se > 0 ? eb[e] : ea[e]; seed(m, d0 + elen[e], se); }
+  }
+  if (bestN < 0) return null;
+  const nodes = [], via = []; let n = bestN, guard = 0;
+  while (guard++ < 5000) { nodes.push(n); const se = prevE[n]; if (!se) break; const e = Math.abs(se) - 1; via.push(e); n = se > 0 ? ea[e] : eb[e]; }
+  nodes.reverse(); via.reverse();
+  return { cost: best, pts: [[A.px, A.py], ...nodes.map((k) => [gx[k], gy[k]]), [Bc.px, Bc.py]], segE: [A.e, ...via, Bc.e] };
+}
+function candidates(p) {
+  let c = nearEdges(p.x, p.y, 35); if (!c.length) c = nearEdges(p.x, p.y, 90);
+  const hb = (p.b * Math.PI) / 180, hx = Math.sin(hb), hy = Math.cos(hb), moving = p.v > 2;
+  for (const q of c) { const dot = q.dx * hx + q.dy * hy; q.score = q.d + (moving ? 10 * (1 - Math.abs(dot)) + (ed[q.e] && dot < -0.3 ? 30 : 0) : 0); }
+  return c.sort((a, b) => a.score - b.score).slice(0, 4);
+}
+function prepareRide(r) {
+  if (r.legs && r.legs.length === r.p.length - 1) return;
+  r.cand = r.cand || []; r.match = r.match || []; r.legs = r.legs || [];
+  for (let i = r.match.length; i < r.p.length; i++) { r.cand[i] = candidates(r.p[i]); r.match[i] = r.cand[i][0] || { e: -1, px: r.p[i].x, py: r.p[i].y, t: 0 }; }
+  for (let i = r.legs.length; i < r.p.length - 1; i++) {
+    const A = r.match[i]; let best = null, bestS = Infinity, bestB = null;
+    const gps = Math.hypot(r.p[i + 1].x - r.p[i].x, r.p[i + 1].y - r.p[i].y);
+    if (A.e >= 0) for (const Bc of r.cand[i + 1].slice(0, 3)) {
+      const rt = route(A, Bc, true) || route(A, Bc, false); if (!rt) continue;
+      const s = Math.abs(rt.cost - gps) + 2 * Bc.score; if (s < bestS) { bestS = s; best = rt; bestB = Bc; }
+      if (s < 25) break; // good enough: route length agrees with the GPS displacement
+    }
+    if (bestB) r.match[i + 1] = bestB;
+    const pts = best ? best.pts : [[A.px, A.py], [r.match[i + 1].px, r.match[i + 1].py]];
+    const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+    r.legs[i] = { pts, cum, segE: best ? best.segE : [r.match[i + 1].e >= 0 ? r.match[i + 1].e : A.e], fallback: !best };
+  }
+}
+function busAt(r, t) {
+  const p = r.p; if (t < p[0].t || t > p[p.length - 1].t + 40) return null;
+  prepareRide(r);
+  let i = 0; while (i < p.length - 2 && p[i + 1].t <= t) i++;
+  if (t >= p[p.length - 1].t) i = p.length - 2;
+  const leg = r.legs[i], a = p[i], b = p[i + 1];
+  const f = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 1;
+  const total = leg.cum[leg.cum.length - 1], s = f * total;
+  let k = 1; while (k < leg.cum.length - 1 && leg.cum[k] < s) k++;
+  const p0 = leg.pts[k - 1], p1 = leg.pts[k], seg = leg.cum[k] - leg.cum[k - 1] || 1, u = Math.max(0, Math.min(1, (s - leg.cum[k - 1]) / seg));
+  let dx = p1[0] - p0[0], dy = p1[1] - p0[1]; const L = Math.hypot(dx, dy);
+  if (L < 0.5) { const hb = (a.b * Math.PI) / 180; dx = Math.sin(hb); dy = Math.cos(hb); } else { dx /= L; dy /= L; }
+  const cx = p0[0] + (p1[0] - p0[0]) * u, cy = p0[1] + (p1[1] - p0[1]) * u;
+  const kmh = b.t > a.t ? Math.round((total / (b.t - a.t)) * 3.6) : 0;
+  const e = leg.segE ? leg.segE[Math.min(k - 1, leg.segE.length - 1)] : -1;
+  return { cx, cy, x: cx, y: cy, dx, dy, e: e ?? -1, yaw: Math.atan2(dy, dx), kmh: f < 1 ? kmh : 0, last: a.t };
+}
+
+// ---- bus models: one livery per operator (company colours and name; approximate), LED destination sign up front
+const LIVERY = {
+  'דן': { name: 'דן', c: ['#ffffff', '#1d4f91', '#3fa9e0'] }, 'דן נתיבים בעמ': { name: 'דן', c: ['#ffffff', '#1d4f91', '#3fa9e0'] },
+  'דן בדרום': { name: 'דן בדרום', c: ['#ffffff', '#1d4f91', '#3fa9e0'] }, 'דן בצפון': { name: 'דן בצפון', c: ['#ffffff', '#1d4f91', '#3fa9e0'] },
+  'אגד': { name: 'אגד', c: ['#ffffff', '#00843d', '#7cc142'] }, 'מטרופולין': { name: 'מטרופולין', c: ['#ffffff', '#0b4ea2', '#f39200'] },
+  'סופרבוס': { name: 'סופרבוס', c: ['#ffffff', '#d4202a', '#1d3f8f'] }, 'קווים': { name: 'קווים', c: ['#ffffff', '#0096c7', '#8dc63f'] },
+  'אלקטרה אפיקים': { name: 'אלקטרה אפיקים', c: ['#ffffff', '#6a2c91', '#e5007d'] }, 'אקסטרה': { name: 'אקסטרה', c: ['#ffffff', '#c8102e', '#3a3a3a'] },
+  'תנופה': { name: 'תנופה', c: ['#ffffff', '#00843d', '#f2c200'] }, 'בית שמש אקספרס': { name: 'בית שמש אקספרס', c: ['#ffffff', '#d71920', '#2b2b2b'] },
+  'נתיב אקספרס': { name: 'נתיב אקספרס', c: ['#ffffff', '#0072bc', '#00a650'] }, 'גלים': { name: 'גלים', c: ['#ffffff', '#0072bc', '#8ccbee'] },
+  'יונייטד טורס': { name: 'יונייטד טורס', c: ['#ffffff', '#273c75', '#c0392b'] }, 'רכבת ישראל': { name: 'רכבת ישראל · שאטל', c: ['#ffffff', '#1f3f73', '#e2231a'] },
+};
+const GENERIC = { name: '', c: ['#f1f1ef', '#59636b', '#9aa5ad'] };
+const opColor = (op) => (LIVERY[op] || GENERIC).c[1];
+function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+function sideTexture(L) {
+  const [base, main, accent] = L.c;
+  return canvasTex(1024, 248, (x, w, h) => {
+    x.fillStyle = base; x.fillRect(0, 0, w, h);
+    x.fillStyle = main; x.fillRect(0, h * 0.72, w, h * 0.28);                         // skirt
+    x.fillStyle = accent; x.beginPath(); x.moveTo(w * 0.18, h * 0.72); x.lineTo(w * 0.55, h * 0.52); x.lineTo(w * 0.95, h * 0.52); x.lineTo(w * 0.95, h * 0.6); x.lineTo(w * 0.6, h * 0.6); x.lineTo(w * 0.3, h * 0.72); x.fill(); // swoosh
+    x.fillStyle = '#1b262e'; x.fillRect(w * 0.02, h * 0.1, w * 0.96, h * 0.34);          // window band
+    x.fillStyle = base; for (let k = 1; k < 9; k++) x.fillRect(w * (0.02 + k * 0.107), h * 0.1, 7, h * 0.34); // pillars
+    x.fillStyle = '#26333c'; for (const dx of [0.04, 0.48]) x.fillRect(w * dx, h * 0.1, w * 0.07, h * 0.82); // doors
+    x.fillStyle = '#111'; for (const dx of [0.2, 0.8]) { x.beginPath(); x.arc(w * dx, h, h * 0.2, Math.PI, 0); x.fill(); } // wheel arches
+    if (L.name) { x.font = `700 ${h * 0.17}px Heebo, Arial, sans-serif`; x.direction = 'rtl'; x.textAlign = 'center'; x.fillStyle = main; x.fillText(L.name, w * 0.74, h * 0.66); }
+  });
+}
+const frontTex = (L) => canvasTex(256, 248, (x, w, h) => {
+  x.fillStyle = L.c[0]; x.fillRect(0, 0, w, h); x.fillStyle = L.c[1]; x.fillRect(0, h * 0.72, w, h * 0.28);
+  x.fillStyle = '#16212a'; x.fillRect(w * 0.05, h * 0.16, w * 0.9, h * 0.5);              // windscreen
+  x.fillStyle = '#fff7d6'; x.fillRect(w * 0.06, h * 0.78, w * 0.14, h * 0.07); x.fillRect(w * 0.8, h * 0.78, w * 0.14, h * 0.07); // lights
+});
+const backTex = (L) => canvasTex(256, 248, (x, w, h) => {
+  x.fillStyle = L.c[0]; x.fillRect(0, 0, w, h); x.fillStyle = L.c[1]; x.fillRect(0, h * 0.72, w, h * 0.28);
+  x.fillStyle = '#1b262e'; x.fillRect(w * 0.15, h * 0.12, w * 0.7, h * 0.3); x.fillStyle = '#c0262d'; x.fillRect(w * 0.06, h * 0.76, w * 0.12, h * 0.08); x.fillRect(w * 0.82, h * 0.76, w * 0.12, h * 0.08);
+});
+const busBodyGeo = new THREE.BoxGeometry(12, 2.9, 2.55); busBodyGeo.translate(0, 0.25 + 1.45, 0);
+const roofMat = new THREE.MeshLambertMaterial({ color: 0xdfe2e3 }), floorMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
+const MAXB = 2000;
+const busGroup = new THREE.Group(); scene.add(busGroup);
+const busMesh = { count: 0, visible: true }; // totals across operators
+const opMeshes = new Map(); let busNight = 0;
+function opMesh(op) {
+  const key = LIVERY[op] ? op : '_generic'; let m = opMeshes.get(key); if (m) return m;
+  const L = LIVERY[op] || GENERIC, side = new THREE.MeshLambertMaterial({ map: sideTexture(L) });
+  m = new THREE.InstancedMesh(busBodyGeo, [new THREE.MeshLambertMaterial({ map: frontTex(L) }), new THREE.MeshLambertMaterial({ map: backTex(L) }), roofMat, floorMat, side, side], MAXB);
+  for (const mt of m.material) if (mt.emissive) mt.emissive.setScalar(busNight * 0.25);
+  m.count = 0; m.castShadow = true; m.frustumCulled = false; m.userData = { kind: 'bus', slots: new Int32Array(MAXB) }; busGroup.add(m); opMeshes.set(key, m); return m;
+}
+// LED sign atlas: 2 columns x 64 rows of 1024x32 px slots; the shader samples it as a dot matrix and scrolls long destinations
+const NUM_PX_FN = 0; const SLOT_H = 40, SIGN_DOTS_X = 110, SIGN_DOTS_Y = 20, PX_PER_DOT = SLOT_H / SIGN_DOTS_Y, NUM_DOTS = 27, SIGN_ROWS = Math.floor(2048 / SLOT_H), NUM_PX = NUM_DOTS * (SLOT_H / SIGN_DOTS_Y);
+const atlasCanvas = document.createElement('canvas'); atlasCanvas.width = 2048; atlasCanvas.height = 2048;
+const atlasCtx = atlasCanvas.getContext('2d'); atlasCtx.fillStyle = '#000'; atlasCtx.fillRect(0, 0, 2048, 2048);
+const atlasTex = new THREE.CanvasTexture(atlasCanvas); atlasTex.minFilter = atlasTex.magFilter = THREE.NearestFilter; atlasTex.generateMipmaps = false;
+const signSlots = new Map(), freeSlots = []; for (let i = SIGN_ROWS * 2 - 1; i >= 1; i--) freeSlots.push(i); // slot 0 stays blank
+let atlasDirty = false, atlasUploaded = 0;
+function signSlot(r) {
+  const key = `${r.line}|${r.to}`; let sl = signSlots.get(r.id);
+  if (!sl) { const i = freeSlots.pop(); if (i == null) return null; sl = { i, key: '', w: 0, seen: 0 }; signSlots.set(r.id, sl); }
+  sl.seen = clock;
+  if (sl.key !== key) {
+    sl.key = key; const col = sl.i % 2, row = Math.floor(sl.i / 2), x0 = col * 1024, y0 = row * SLOT_H, c = atlasCtx;
+    c.fillStyle = '#000'; c.fillRect(x0, y0, 1024, SLOT_H); c.fillStyle = '#fff'; c.textBaseline = 'middle';
+    c.font = '700 34px Heebo, Arial, sans-serif'; c.direction = 'ltr'; c.textAlign = 'center'; c.fillText(r.line === '?' ? '' : r.line, x0 + NUM_DOTS * PX_PER_DOT / 2, y0 + SLOT_H / 2 + 1, NUM_DOTS * PX_PER_DOT - 2);
+    const dest = r.to || ''; c.font = '700 30px Heebo, Arial, sans-serif'; c.direction = 'rtl'; c.textAlign = 'right';
+    const tw = Math.min(1024 - NUM_PX - 4, Math.ceil(c.measureText(dest).width) + 4); c.fillText(dest, x0 + NUM_PX + tw, y0 + SLOT_H / 2 + 1, 960);
+    sl.w = tw; atlasDirty = true;
+  }
+  return sl;
+}
+const signGeo = (() => {
+  const front = new THREE.PlaneGeometry(2.3, 0.42); front.rotateY(Math.PI / 2); front.translate(6.012, 2.82, 0);
+  const side = new THREE.PlaneGeometry(1.5, 0.27); side.translate(3.2, 2.48, 1.285);
+  return mergeGeometries([front, side]);
+})();
+const signAttr = new THREE.InstancedBufferAttribute(new Float32Array(400 * 3), 3); signGeo.setAttribute('aSign', signAttr);
+const signMat = new THREE.ShaderMaterial({
+  uniforms: { uAtlas: { value: atlasTex }, uTime: { value: 0 } },
+  vertexShader: `attribute vec3 aSign; varying vec2 vUv; varying vec3 vSign;
+    void main() { vUv = uv; vSign = aSign; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D uAtlas; uniform float uTime; varying vec2 vUv; varying vec3 vSign;
+    const float DX = ${SIGN_DOTS_X}.0, DY = ${SIGN_DOTS_Y}.0, NUM = ${NUM_DOTS}.0, PX = ${PX_PER_DOT.toFixed(5)}, SH = ${SLOT_H}.0, NP = ${NUM_DOTS * PX_PER_DOT}.0;
+    void main() {
+      vec2 dot = vec2(floor(vUv.x * DX), floor((1.0 - vUv.y) * DY));
+      float px;
+      if (dot.x < NUM) px = (dot.x + 0.5) * PX;
+      else {
+        float vis = (DX - NUM) * PX, w = vSign.z, local = (dot.x - NUM + 0.5) * PX;
+        if (w <= vis) { px = NP + local - (vis - w); if (px < NP) px = -1.0; } // right-aligned, Hebrew reads from the right
+        else { float off = mod(uTime * 26.0, w + vis); px = NP + local + w - off; if (px < NP || px > NP + w) px = -1.0; }
+      }
+      float lit = 0.0;
+      if (px >= 0.0) { vec2 a = vec2((vSign.x * 1024.0 + px) / 2048.0, 1.0 - (vSign.y * SH + (dot.y + 0.5) * PX) / 2048.0); lit = step(0.45, texture2D(uAtlas, a).r); }
+      vec2 f = fract(vec2(vUv.x * DX, (1.0 - vUv.y) * DY)) - 0.5; float round = smoothstep(0.48, 0.32, length(f));
+      vec3 led = mix(vec3(0.07, 0.05, 0.03), vec3(1.0, 0.66, 0.12) * 1.6, lit) * round;
+      gl_FragColor = vec4(led + vec3(0.015), 1.0);
+    }`,
+});
+const signMesh = new THREE.InstancedMesh(signGeo, signMat, 400); signMesh.count = 0; signMesh.frustumCulled = false; busGroup.add(signMesh);
+const followMarker = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.4, 4), new THREE.MeshBasicMaterial({ color: 0xffd23f })); followMarker.rotation.x = Math.PI; followMarker.visible = false; scene.add(followMarker);
+const liveRides = new Map(), routeCache = new Map();
+const API = 'https://open-bus-stride-api.hasadna.org.il';
+const [LON0, LAT0] = M.origin, [KX, KY] = M.k;
+let clock = 0, liveLag = 420, liveOk = false, liveNewest = 0, follow = null;
+const busSlots = []; const bcol = new THREE.Color();
+// ---- traffic layer: buses keep their lane, overtake where the street has a free lane, otherwise queue behind
+const BUS_LEN = 12, GAP = 3, SAFE = BUS_LEN + GAP;
+let frameDt = 1 / 60;
+function laneGeom(e) { // lanes in the bus's direction, lane width, and offset of the rightmost lane from the centreline
+  if (e == null || e < 0) return { perDir: 1, laneW: 3.3, right: 1.7 };
+  const w = Math.max(3, ew[e] || 7), L = Math.max(1, elanes[e] || 1);
+  if (ed[e]) { const lw = w / L; return { perDir: L, laneW: lw, right: w / 2 - lw / 2 }; }
+  const per = Math.max(1, Math.floor(L / 2)), lw = w / 2 / per; return { perDir: per, laneW: lw, right: w / 2 - lw / 2 };
+}
+function updateBuses() {
+  const until = performance.now() + 7; // map-match new trips for at most ~7 ms per frame
+  const act = [];
+  if (busMesh.visible) for (const r of liveRides.values()) {
+    if (act.length >= MAXB) break;
+    if (r.op === 'תבל') continue; // Tevel runs the Red Line light rail: trains on rails, mostly underground, not buses
+    const p = r.p; if (p.length < 2 || clock < p[0].t || clock > p[p.length - 1].t + 40) continue;
+    if (!r.legs || r.legs.length < p.length - 1) { if (performance.now() > until) continue; prepareRide(r); }
+    const s = busAt(r, clock); if (!s) continue;
+    if (r.lane == null) { r.lane = 0; r.laneT = 0; r.hold = 0; r.passT = -1e9; }
+    act.push({ r, s, lg: laneGeom(s.e) });
+  }
+  // effective positions use the setback and lane each bus already has
+  const CELL = 24, G = new Map();
+  for (const a of act) {
+    a.ex = a.s.cx - a.s.dx * a.r.hold; a.ey = a.s.cy - a.s.dy * a.r.hold;
+    const k = Math.floor(a.ex / CELL) * 100003 + Math.floor(a.ey / CELL); let arr = G.get(k); if (!arr) G.set(k, (arr = [])); arr.push(a);
+  }
+  for (const a of act) {
+    a.def = 0; a.slack = 30; a.nb = []; a.squeeze = 0;
+    const gx0 = Math.floor(a.ex / CELL), gy0 = Math.floor(a.ey / CELL);
+    for (let i = gx0 - 1; i <= gx0 + 1; i++) for (let j = gy0 - 1; j <= gy0 + 1; j++) for (const b of G.get(i * 100003 + j) || []) {
+      if (b === a) continue;
+      const dx = b.ex - a.ex, dy = b.ey - a.ey, dist = Math.hypot(dx, dy); if (dist > 30) continue;
+      const dot = a.s.dx * b.s.dx + a.s.dy * b.s.dy;
+      if (dot > 0.6) { // same direction
+        const ahead = dx * a.s.dx + dy * a.s.dy, lat = Math.abs(dx * a.s.dy - dy * a.s.dx);
+        if (lat > 7) continue; // a parallel carriageway or street
+        a.nb.push({ b, ahead });
+        const inFront = ahead > 0.3 || (Math.abs(ahead) <= 0.3 && a.r.id > b.r.id);
+        if (!inFront) continue;
+        // how much the two bodies share the same strip of road: measured from last frame's real positions (2.55 m wide buses)
+        let sameLane = Math.max(0, 1 - Math.abs(b.r.lane - a.r.lane));
+        if (a.r.fx != null && b.r.fx != null) { const side = Math.abs((b.r.fx - a.r.fx) * a.s.dy - (b.r.fy - a.r.fy) * a.s.dx); sameLane = Math.max(sameLane, Math.min(1, Math.max(0, (3.1 - side) / 0.6))); }
+        if (sameLane <= 0) continue;
+        if (ahead < SAFE) { a.def = Math.max(a.def, (SAFE - ahead) * sameLane); a.blocked = true; }
+        a.slack = Math.min(a.slack, ahead - SAFE);
+      } else if (dot <= -0.6) { // oncoming: on a narrow street (or a contraflow bus lane) both edge towards their own right
+        const ahead = dx * a.s.dx + dy * a.s.dy;
+        if (Math.abs(ahead) < SAFE + 2 && a.r.fx != null && b.r.fx != null) {
+          const side = Math.abs((b.r.fx - a.r.fx) * a.s.dy - (b.r.fy - a.r.fy) * a.s.dx);
+          if (side < 3.0) a.squeeze = Math.max(a.squeeze || 0, (3.0 - side) / 2 + 0.15 + (a.r.side || 0));
+        }
+      } else if (dot > -0.6) { // crossing paths at a junction: the bus that arrived later waits
+        const ahead = dx * a.s.dx + dy * a.s.dy, CROSS = BUS_LEN + 1.5;
+        if (ahead > -3 && (a.r.id > b.r.id || ahead > 4) && b.r.id !== follow) { if (dist < CROSS) a.def = Math.max(a.def, CROSS - dist); a.slack = Math.min(a.slack, dist - CROSS); }
+      }
+    }
+  }
+  const laneFree = (a, lane) => !a.nb.some(({ b, ahead }) => Math.round(b.r.laneT) === lane && Math.abs(b.r.lane - lane) < 0.9 && ahead > -SAFE && ahead < SAFE + 4);
+  let n = 0, ns = 0; for (const m of opMeshes.values()) m.count = 0; followMarker.visible = false;
+  const tx = controls.target.x, ty = -controls.target.z, signR = camera.position.distanceTo(controls.target) < 1200 ? 650 : 0;
+  for (const a of act) {
+    const r = a.r, lg = a.lg;
+    if (a.def > 0 && lg.perDir > 1 && Math.round(r.laneT) < lg.perDir - 1 && laneFree(a, Math.round(r.laneT) + 1)) r.laneT = Math.round(r.laneT) + 1; // pull out to overtake
+    if (a.def > 0 || a.nb.some(({ b, ahead }) => Math.abs(ahead) < SAFE && Math.abs(b.r.lane - r.lane) > 0.5)) r.passT = clock; // still beside the bus being passed
+    if (r.laneT > 0 && clock - r.passT > 4 && laneFree(a, Math.round(r.laneT) - 1)) r.laneT = Math.round(r.laneT) - 1; // back to the right
+    if (r.laneT > lg.perDir - 1) r.laneT = lg.perDir - 1; // street narrows
+    const step = frameDt * 0.8; r.lane += Math.max(-step, Math.min(step, r.laneT - r.lane));
+    if (a.def > 0) r.hold += a.def; // never overlap: fall back at once
+    else r.hold = Math.max(0, r.hold - Math.min(frameDt * 4, Math.max(0, a.slack))); // then catch up gently, keeping the gap
+    r.hold = Math.min(r.hold, 90);
+    if (r.hold > 45 && a.s.kmh === 0 && r.id !== follow) continue; // the back of a long terminal queue: laid over off-street, not drawn
+    const sideT = Math.min(2.5, a.squeeze || 0); r.side = (r.side || 0) + Math.max(-frameDt * 1.5, Math.min(frameDt * 3, sideT - (r.side || 0)));
+    const off = lg.right - r.lane * lg.laneW + r.side;
+    const x = a.ex + a.s.dy * off, y = a.ey - a.s.dx * off;
+    if (underBuilding(x, y)) continue;
+    a.s.x = x; a.s.y = y; r.fx = x; r.fy = y;
+    dummy.position.set(x, 0.12, -y); dummy.rotation.set(0, a.s.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+    const m = opMesh(r.op); m.setMatrixAt(m.count, dummy.matrix); m.userData.slots[m.count] = n; m.count++;
+    if (signR && ns < 400 && Math.hypot(x - tx, y - ty) < signR) { const sl = signSlot(r); if (sl) { signMesh.setMatrixAt(ns, dummy.matrix); signAttr.setXYZ(ns, sl.i % 2, Math.floor(sl.i / 2), sl.w); ns++; } }
+    if (r.id === follow) { followMarker.position.set(x, 6.5 + Math.sin(clock * 3) * 0.3, -y); followMarker.visible = true; }
+    busSlots[n] = { r, s: a.s }; n++;
+  }
+  busMesh.count = n; for (const m of opMeshes.values()) m.instanceMatrix.needsUpdate = true;
+  signMesh.count = ns; signMesh.instanceMatrix.needsUpdate = true; signAttr.needsUpdate = true;
+  for (const [id, sl] of signSlots) if (clock - sl.seen > 5) { signSlots.delete(id); freeSlots.push(sl.i); }
+  if (atlasDirty && performance.now() - atlasUploaded > 250) { atlasTex.needsUpdate = true; atlasDirty = false; atlasUploaded = performance.now(); }
+  signMat.uniforms.uTime.value = performance.now() / 1000;
+  if (!liveOk) return;
+  $('bus-clock').textContent = new Date(clock * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  $('bus-count').textContent = `${n.toLocaleString()} on the map`;
+}
+const BB = { S: 32.022, W: 34.728, N: 32.152, E: 34.86 };
+async function getJSON(url, tries = 3) { // 25 s timeout per request, retried
+  for (let k = 1; ; k++) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+    try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
+    catch (e) { if (k >= tries) throw new Error(e.name === 'AbortError' ? 'the feed did not answer within 25 s' : e.message); await new Promise((res) => setTimeout(res, 1500 * k)); }
+    finally { clearTimeout(timer); }
+  }
+}
+async function pollLive() {
+  // the feed runs 5-15 min behind real time. First ask Open Bus for its newest loaded snapshot and fetch only the
+  // few minutes before it (about one page); afterwards continue from the newest report already received.
+  let rows = null;
+  if (earlyLiveP) { if (!liveOk) $('bus-note').textContent = 'Fetching bus positions…'; rows = await earlyLiveP; earlyLiveP = null; }
+  if (!rows) {
+  let from, to = new Date();
+  if (!liveNewest) {
+    if (!liveOk) $('bus-note').textContent = 'Finding the newest data in the live feed…';
+    const snaps = await getJSON(`${API}/siri_snapshots/list?limit=6&order_by=id%20desc`);
+    const sn = snaps.find((x) => x.etl_status === 'loaded') || snaps[0];
+    const [Y, Mo, Dd, h, mi] = sn.snapshot_id.split('/').map(Number), st = Date.UTC(Y, Mo - 1, Dd, h, mi);
+    from = new Date(st - 5 * 60e3); to = new Date(st + 2 * 60e3);
+  } else from = new Date((liveNewest - 150) * 1000);
+  rows = [];
+  for (let off = 0; off < 60000; off += 5000) {
+    if (!liveOk) $('bus-note').textContent = `Fetching bus positions${off ? ` (page ${off / 5000 + 1})` : ''}…`;
+    const q = new URLSearchParams({ limit: '5000', offset: String(off), recorded_at_time_from: from.toISOString(), recorded_at_time_to: to.toISOString(), lat__greater_or_equal: BB.S, lat__lower_or_equal: BB.N, lon__greater_or_equal: BB.W, lon__lower_or_equal: BB.E });
+    const page = await getJSON(`${API}/siri_vehicle_locations/list?${q}`);
+    rows = rows.concat(page); if (page.length < 5000) break;
+  }
+  }
+  const nowS = Date.now() / 1000, times = [];
+  for (const w of rows) {
+    const t = Math.floor(Date.parse(w.recorded_at_time) / 1000);
+    if (!(t > nowS - 3600 && t < nowS + 60)) continue; // some records carry bogus future timestamps
+    times.push(t);
+    let r = liveRides.get(w.siri_ride__id);
+    if (!r) { r = { id: w.siri_ride__id, lineRef: w.siri_route__line_ref, line: '?', op: `operator ${w.siri_route__operator_ref}`, to: '', veh: w.siri_ride__vehicle_ref, p: [] }; liveRides.set(r.id, r); }
+    if (!r.p.some((p) => p.t === t)) {
+      const pt = { t, x: (w.lon - LON0) * KX, y: (w.lat - LAT0) * KY, b: w.bearing || 0, v: w.velocity || 0 };
+      if (!r.p.length || t > r.p[r.p.length - 1].t) r.p.push(pt); else { r.p.push(pt); r.p.sort((a, b) => a.t - b.t); r.legs = null; r.match = null; r.cand = null; }
+    }
+  }
+  const now = Date.now() / 1000;
+  if (times.length) { times.sort((a, b) => a - b); const newest = times[Math.floor(times.length * 0.98)]; liveNewest = Math.max(liveNewest, newest); liveLag = Math.max(90, now - liveNewest + 60); }
+  for (const [id, r] of liveRides) if (r.p[r.p.length - 1].t < now - 1800) liveRides.delete(id);
+  // line numbers and operators: looked up in the background, buses show as soon as positions arrive
+  const missing = [...new Set([...liveRides.values()].map((r) => r.lineRef))].filter((l) => !routeCache.has(l));
+  (async () => {
+    for (let i = 0; i < missing.length; i += 80) {
+      const day = new Date().toISOString().slice(0, 10);
+      const gq = new URLSearchParams({ limit: '1000', line_refs: missing.slice(i, i + 80).join(','), date_from: day, date_to: day });
+      const routes = await fetch(`${API}/gtfs_routes/list?${gq}`).then((r) => r.json()).catch(() => []);
+      routes.forEach((g) => routeCache.set(g.line_ref, { line: g.route_short_name, op: g.agency_name, to: (g.route_long_name || '').split('<->').pop().split('-')[0] }));
+      for (const r of liveRides.values()) { const m = routeCache.get(r.lineRef); if (m) Object.assign(r, m); }
+    }
+  })();
+  for (const r of liveRides.values()) { const m = routeCache.get(r.lineRef); if (m) Object.assign(r, m); }
+}
+function setStatus(ok, err) {
+  liveOk = ok;
+  const badge = $('bus-badge'); badge.textContent = ok ? 'LIVE' : 'OFFLINE'; badge.classList.toggle('live', ok);
+  $('bus-retry').hidden = ok;
+  $('bus-note').textContent = ok
+    ? `Real positions from the Ministry of Transport SIRI feed via Open Bus. The feed itself runs about ${Math.round(liveLag / 60)} min behind; buses follow the streets between GPS reports. Click a bus to follow it.`
+    : `Can't reach the live bus feed (${err}). Claude's artifact viewer blocks requests to outside servers, so buses appear only when this page is opened from a regular web address or a local server.`;
+  if (!ok) { $('bus-clock').textContent = '--:--'; $('bus-count').textContent = ''; }
+}
+let polling = false;
+async function refreshLive() {
+  if (polling) return; polling = true;
+  try { await pollLive(); setStatus(true); } catch (e) { setStatus(false, e && e.message ? e.message : 'blocked'); } finally { polling = false; }
+}
+$('bus-retry').addEventListener('click', () => { $('bus-note').textContent = 'Connecting…'; refreshLive(); });
+refreshLive(); setInterval(refreshLive, 60e3);
+
+// ------------------------------------------------------------------ time of day
+const TOD = {
+  day: { sky: 0xbcd6e4, fog: 0xd3e2ea, hemi: [0xe2f0ff, 0xb9a98a, 1.0], sun: [0xfff6e8, 2.4], dir: [-0.45, 0.75, 0.48], night: 0, lamps: 0 },
+  dusk: { sky: 0xe7a77f, fog: 0xd8a789, hemi: [0xffc9a0, 0x5e5468, 0.75], sun: [0xffa766, 1.5], dir: [-0.9, 0.22, -0.3], night: 0.45, lamps: 0.6 },
+  night: { sky: 0x0b1424, fog: 0x0f1a2c, hemi: [0x46608e, 0x18120e, 0.42], sun: [0x8fa8d8, 0.32], dir: [0.4, 0.8, -0.3], night: 1, lamps: 1 },
+};
+let todKey = 'day';
+function setTod(k) {
+  todKey = k; const t = TOD[k];
+  scene.background = new THREE.Color(t.sky); scene.fog = new THREE.Fog(t.fog, 3000, 14000);
+  hemi.color.set(t.hemi[0]); hemi.groundColor.set(t.hemi[1]); hemi.intensity = t.hemi[2];
+  sun.color.set(t.sun[0]); sun.intensity = t.sun[1]; SUN_DIR.set(...t.dir).normalize();
+  facadeUniforms.uNight.value = t.night; facadeUniforms.uSky.value.set(t.sky);
+  lamps.visible = t.lamps > 0; lamps.material.opacity = t.lamps;
+  busNight = k === 'night' ? 0.35 : 0; for (const m of opMeshes.values()) for (const mt of m.material) if (mt.emissive) mt.emissive.setScalar(busNight * 0.25);
+  document.querySelectorAll('#tod button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === k)));
+}
+document.querySelectorAll('#tod button').forEach((b) => b.addEventListener('click', () => setTod(b.dataset.v)));
+setTod('day');
+
+// ------------------------------------------------------------------ UI
+const C = M.counts;
+const pct = (a, b) => `${Math.round((a / b) * 100)}%`;
+$('stats').innerHTML = `
+  <dt>Buildings</dt><dd>${C.buildings.toLocaleString()}</dd>
+  <dt>From the municipality</dt><dd>${C.municipal.toLocaleString()}</dd>
+  <dt>Municipal, measured height</dt><dd>${pct(C.measuredMunicipal, C.municipal)}</dd>
+  <dt>Municipal, year built</dt><dd>${pct(C.withYear, C.municipal)}</dd>
+  <dt>On pilotis</dt><dd>${C.pilotis.toLocaleString()}</dd>
+  <dt>Street segments</dt><dd>${C.roads.toLocaleString()}</dd>
+  <dt>Crosswalks</dt><dd>${C.crossings.toLocaleString()}</dd>
+  <dt>Bus stops</dt><dd>${C.busStops.toLocaleString()}</dd>
+  <dt>Trees surveyed / mapped</dt><dd>${(C.treesSurvey + C.treesOsm).toLocaleString()}</dd>
+  <dt>Trees generated</dt><dd>${C.treesGenerated.toLocaleString()}</dd>`;
+const ERAS = [['#cc8c4d', 'Before 1931'], ['#f7f5e6', '1931–48'], ['#8cbfd9', '1949–71'], ['#598ccc', '1972–99'], ['#334da6', '2000+'], ['#cccccc', 'Unknown']];
+$('age-legend').innerHTML = ERAS.map(([c, l]) => `<span><i class="sw" style="background:${c};border:1px solid var(--line)"></i>${l}</span>`).join('');
+$('t-age').addEventListener('change', (e) => { facadeUniforms.uAge.value = e.target.checked ? 1 : 0; $('age-legend').hidden = !e.target.checked; });
+$('t-est').addEventListener('change', (e) => (facadeUniforms.uEst.value = e.target.checked ? 1 : 0));
+let showTrees = true, showGen = true;
+$('t-trees').addEventListener('change', (e) => (showTrees = e.target.checked));
+$('t-gen').addEventListener('change', (e) => (showGen = e.target.checked));
+$('t-buses').addEventListener('change', (e) => { busMesh.visible = busGroup.visible = e.target.checked; });
+$('t-pois').addEventListener('change', (e) => (poiMesh.visible = e.target.checked));
+$('collapse').addEventListener('click', () => { const m = $('panel').classList.toggle('min'); $('collapse').textContent = m ? '+' : '–'; $('collapse').setAttribute('aria-label', m ? 'Expand panel' : 'Collapse panel'); });
+let fly = null;
+for (const pl of M.places) {
+  const b = document.createElement('button'); b.textContent = pl.n; b.id = `place-${pl.n.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+  b.addEventListener('click', () => { const to = new THREE.Vector3(pl.p[0], 0, -pl.p[1]); const off = camera.position.clone().sub(controls.target).setLength(Math.min(900, Math.max(380, camera.position.distanceTo(controls.target)))); fly = { t0: performance.now(), fromT: controls.target.clone(), toT: to, fromP: camera.position.clone(), toP: to.clone().add(off) }; });
+  $('place-list').append(b);
+}
+
+// ------------------------------------------------------------------ picking
+const ray = new THREE.Raycaster(); const mouse = new THREE.Vector2(); let down = null;
+const row = (a, b, cls = '') => `<div class="row ${cls}"><span>${a}</span><span dir="auto">${b}</span></div>`;
+const show = (html) => { $('info').innerHTML = html; $('info').hidden = !html; };
+const STYLE_LABEL = ['Outside Tel Aviv (OSM)', 'Early Tel Aviv / eclectic', 'International style (White City era)', 'Early statehood', '1970s–90s', 'Contemporary', 'High-rise', 'Public building', 'Temporary structure', 'Under construction', 'Bus shelter', 'Utility structure'];
+renderer.domElement.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const rc = renderer.domElement.getBoundingClientRect();
+  mouse.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const near = [...tiles.values()].filter((t) => t.meshes.length || t.treeMeshes.length);
+  const targets = [...opMeshes.values(), stopMesh, ...near.flatMap((t) => t.meshes), ...near.flatMap((t) => t.treeMeshes.filter((m) => m.visible)), ...roadMeshes];
+  const hit = ray.intersectObjects(targets, false)[0];
+  if (!hit) { stopFollow(); return show(''); }
+  const k = hit.object.userData.kind;
+  if (k !== 'bus') stopFollow();
+  if (k === 'busstop') {
+    const st = shownStops[hit.instanceId];
+    show(`<div class="t" dir="auto">${esc(st.name || 'Bus stop')}</div>${st.code ? row('Stop code', st.code) : ''}${st.addr ? row('Address', esc(st.addr)) : ''}${row('Buses within 300 m', nearbyBuses(st))}`);
+  } else if (k === 'bus') {
+    const sl = busSlots[hit.object.userData.slots[hit.instanceId]]; if (!sl) return show('');
+    startFollow(sl.r, sl.s);
+  } else if (k === 'building') {
+    const { tile, starts } = hit.object.userData; let lo = 0, hi = starts.length - 2;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= hit.face.a) lo = mid; else hi = mid - 1; }
+    const b = tile.buildings[lo]; const name = b.name ? M.names[b.name - 1] : '';
+    const addr = ADDR[b.i] ? M.addresses[ADDR[b.i] - 1] : '';
+    const street = addr ? addr.split(',')[0].replace(/\s+\d+\S*$/, '') : nearestStreet(b.cx, b.cy);
+    const src = b.flags & 8 ? (b.flags & 16 ? 'Estimated (OSM, no height)' : 'OpenStreetMap') : (b.flags & 16 ? 'Estimated (no survey height)' : 'Municipal survey 2019');
+    const title = name || addr || (street ? `Building on ${street}` : STYLE_LABEL[b.style]);
+    show(`<div class="t" dir="auto">${esc(title)}</div>${addr && title !== addr ? row('Address', esc(addr)) : ''}${street ? row('Street', esc(street)) : ''}${row('Type', b.flags & 2 ? 'Public building' : STYLE_LABEL[b.style])}${row('Year built', b.year || '–')}${row('Floors', b.floors)}${row('Height', `${b.h.toFixed(1)} m`)}${row('Height source', src, b.flags & 16 ? 'est' : '')}${b.flags & 1 ? row('Ground floor', 'Pilotis (open columns)') : ''}`);
+  } else if (k === 'road') {
+    const r = R.list[hit.object.geometry.attributes.rid.array[hit.face.a]];
+    if (!r) return show('');
+    const nm = r.name ? M.streets[r.name - 1] : '';
+    show(`<div class="t" dir="auto">${esc(nm || 'Unnamed ' + rcls(r))}</div>${row('Type', rcls(r))}${DRIVE.has(rcls(r)) ? row('Lanes', r.lanes || '–') + row('Direction', r.flags & 1 ? 'One-way' : 'Two-way') : ''}${row('Width', `${r.w.toFixed(1)} m`)}`);
+  } else if (k === 'tree') {
+    const ud = hit.object.userData;
+    show(`<div class="t">${SPECIES_LABEL[ud.sp]}</div>${row('Source', ud.list[hit.instanceId]?.[3] === 1 ? 'Municipal tree survey' : ud.list[hit.instanceId]?.[3] === 2 ? 'OpenStreetMap' : 'Placed by street rule')}`);
+  }
+});
+
+function nearestStreet(x, y) {
+  let best = '', bd = 60;
+  for (const r of R.list) { if (!r.name) continue; const p = r.pts; if (!p) continue;
+    for (let i = 0; i < p.length - 1; i++) { const [ax, ay] = p[i], [bx, by] = p[i + 1]; if (Math.abs(ax - x) > 200 && Math.abs(bx - x) > 200) continue; if (Math.abs(ay - y) > 200 && Math.abs(by - y) > 200) continue;
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t);
+      if (d < bd) { bd = d; best = M.streets[r.name - 1]; } } }
+  return best;
+}
+function nearbyBuses(st) {
+  if (!liveOk) return 'live feed offline';
+  const lines = new Set(); for (let i = 0; i < busMesh.count; i++) { const sl = busSlots[i]; if (Math.hypot(sl.s.x - st.x, sl.s.y - st.y) < 300) lines.add(sl.r.line); }
+  return lines.size ? [...lines].sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0)).join(', ') : 'none right now';
+}
+// ------------------------------------------------------------------ follow a bus
+let followPrev = null, followLost = 0;
+function busInfo(r, s) {
+  return `<div class="t" dir="auto">Line ${esc(r.line)} · ${esc(r.op)}</div>${r.to ? row('Towards', esc(r.to)) : ''}${row('Speed', `${s.kmh} km/h`)}${row('Vehicle', esc(r.veh))}${row('Last GPS report', `${Math.max(0, Math.round(clock - s.last))} s before shown time`)}<div class="seg"><button id="unfollow">Stop following</button></div>`;
+}
+function startFollow(r, s) {
+  follow = r.id; followPrev = null; followLost = 0;
+  const to = new THREE.Vector3(s.x, 0, -s.y); const off = camera.position.clone().sub(controls.target).setLength(Math.min(260, camera.position.distanceTo(controls.target)));
+  fly = { t0: performance.now(), fromT: controls.target.clone(), toT: to, fromP: camera.position.clone(), toP: to.clone().add(off), follow: true };
+  show(busInfo(r, s)); $('unfollow').addEventListener('click', () => { stopFollow(); show(''); });
+}
+function stopFollow() { follow = null; followPrev = null; }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && follow) { stopFollow(); show(''); } });
+function followTick() {
+  if (!follow) return;
+  let sl = null; for (let i = 0; i < busMesh.count; i++) if (busSlots[i].r.id === follow) { sl = busSlots[i]; break; }
+  if (!sl) { if (++followLost > 600) { stopFollow(); show(''); } return; }
+  followLost = 0;
+  const pos = new THREE.Vector3(sl.s.x, 0, -sl.s.y);
+  if (fly && fly.follow) { fly.toP.add(pos.clone().sub(fly.toT)); fly.toT.copy(pos); return; }
+  if (followPrev) { const d = pos.clone().sub(followPrev); camera.position.add(d); controls.target.add(d); }
+  followPrev = pos;
+  if (frame % 20 === 0 && !$('info').hidden) { const u = $('unfollow'); show(busInfo(sl.r, sl.s)); $('unfollow').addEventListener('click', () => { stopFollow(); show(''); }); }
+}
+
+// ------------------------------------------------------------------ loop
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+let lastT = performance.now(), frame = 0;
+const ease = (x) => 1 - Math.pow(1 - x, 3);
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; frame++;
+  if (fly) { const f = Math.min(1, (now - fly.t0) / 1400), e = ease(f); controls.target.lerpVectors(fly.fromT, fly.toT, e); camera.position.lerpVectors(fly.fromP, fly.toP, e); if (f >= 1) fly = null; }
+  controls.update();
+  clock = Date.now() / 1000 - liveLag; frameDt = dt;
+  updateBuses(); followTick();
+  // shadows and trees follow the view
+  const camDist = camera.position.distanceTo(controls.target);
+  const span = Math.min(2200, Math.max(350, camDist * 1.1));
+  sun.position.copy(controls.target).addScaledVector(SUN_DIR, 3000); sun.target.position.copy(controls.target);
+  const sc = sun.shadow.camera; if (sc.right !== span) { sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
+  if (frame % 10 === 0) {
+    const reach = Math.max(1100, camDist * 1.3);
+    for (const t of tiles.values()) {
+      const d = Math.hypot(t.cx - controls.target.x, t.cy + controls.target.z);
+      for (const m of t.treeMeshes) m.visible = showTrees && camDist < 5000 && d < reach && (showGen || !m.userData.gen);
+    }
+  }
+  renderer.render(scene, camera);
+});
+$('loading').remove();
+const simulate = (sec, after) => { clock = Date.now() / 1000 - liveLag; for (let t = 0; t < sec; t += 1 / 60) { clock += 1 / 60; frameDt = 1 / 60; updateBuses(); if (after) after(t); } };
+window.__city = { simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
+</script>
+
+</html>
