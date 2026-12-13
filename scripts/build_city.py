@@ -111,6 +111,9 @@ def centroid(p):
 # ------------------------------------------------------------------ buildings
 STYLE = dict(context=0, old=1, bauhaus=2, state=3, late=4, modern=5, tower=6, public=7, shed=8, building_site=9, shelter=10, utility=11)
 buildings = []  # dict(poly, h, floors, year, style, flags, name)
+# corrections where the 2019 survey predates the building: municipal oid -> fields (sources in README)
+OVERRIDES = {38685: dict(h=200.0, floors=42, year=2024, name='לנדמרק TLV · מגדל A', typ='מבנה רגיל', sign='Optibus', manual=True)}
+signs = []
 mun_grid = Grid(40)
 for f in sorted(glob.glob(f'{SRC}/b513/*.json')):
     for ft in json.load(open(f))['features']:
@@ -120,6 +123,10 @@ for f in sorted(glob.glob(f'{SRC}/b513/*.json')):
         if not rings:
             continue
         typ = (a.get('t_sug_mivne') or '').strip()
+        ov = OVERRIDES.get(a.get('oid_mivne'))
+        if ov:
+            a = dict(a, gova_simplex_2019=ov['h'], ms_komot=ov['floors'], year=ov['year'], shem_mivne=ov['name'])
+            typ = ov['typ']
         h = None
         for k in ('gova_simplex_2019', 'gova_mpi_2009', 'dsm_max'):
             v = a.get(k)
@@ -159,7 +166,7 @@ for f in sorted(glob.glob(f'{SRC}/b513/*.json')):
             style = STYLE['modern']
         else:
             style = STYLE['state'] if floors <= 4 else STYLE['late'] if floors <= 9 else STYLE['modern']
-        flags = (1 if pil else 0) | (2 if typ == 'מבנה ציבור' else 0) | (16 if est else 0)
+        flags = (1 if pil else 0) | (2 if typ == 'מבנה ציבור' else 0) | (16 if est else 0) | (32 if ov and ov.get('manual') else 0)
         # keep outer rings only (holes are courtyards; walls of holes are rarely visible from above)
         outers = [r for r in rings if area(r) < 0] or rings  # esri outer rings are clockwise (negative area)
         for r in outers:
@@ -169,6 +176,8 @@ for f in sorted(glob.glob(f'{SRC}/b513/*.json')):
             b = dict(poly=r, h=h, floors=min(255, floors), year=year, style=style, flags=flags, name=(a.get('shem_mivne') or '').strip(), src='tlv')
             buildings.append(b)
             mun_grid.add_poly(r, len(buildings) - 1)
+            if ov and ov.get('sign'):
+                signs.append(dict(b=len(buildings) - 1, text=ov['sign']))
 n_mun = len(buildings)
 
 osm = json.load(open(f'{SRC}/osm_tlv.json'))
@@ -601,7 +610,7 @@ print('trees survey', n_survey, 'osm', n_osm_trees, 'generated', gen)
 def P(lon, lat):
     x, y = xy(lon, lat)
     return [round(x), round(y)]
-meta = dict(origin=[LON0, LAT0], k=[KX, KY], q=Q, half=[HALF_X, HALF_Y], names=names, streets=street_names, poiNames=poi_names, addresses=addresses, stops=stops,
+meta = dict(origin=[LON0, LAT0], k=[KX, KY], q=Q, half=[HALF_X, HALF_Y], names=names, streets=street_names, poiNames=poi_names, addresses=addresses, stops=stops, signs=signs,
             pointKinds=PK, roadClasses=RCLS, species=SPECIES, rails=rails,
             counts=dict(buildings=len(buildings), municipal=n_mun, context=n_ctx,
                         measured=sum(1 for b in buildings if not b['flags'] & 16), measuredMunicipal=sum(1 for b in buildings[:n_mun] if not b['flags'] & 16),
