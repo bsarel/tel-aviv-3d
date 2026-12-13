@@ -49,6 +49,19 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .buses { display: flex; flex-direction: column; gap: 6px; }
 .badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px; font-size: 10px; letter-spacing: .06em; background: var(--line); color: var(--ink); }
 .badge.live { background: #d7192d; color: #fff; }
+.badge.loading { background: var(--accent); color: var(--accent-ink); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+.toast { top: calc(14px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 4; border-radius: 999px; padding: 9px 16px 9px 12px;
+  display: flex; align-items: center; gap: 10px; font-size: 13.5px; max-width: calc(100% - 32px); }
+.toast-main { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+#toast-text { font-weight: 500; }
+.toast-sub { font-size: 11.5px; color: var(--muted); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.toast.ok #toast-text::before { content: "● "; color: #d7192d; }
+.toast.err { border-color: var(--warn); }
+.toast button { font: 500 12.5px var(--font-ui); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--accent); color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+.spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin, .badge.loading { animation: none; } }
 .clock { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 #bus-clock { font-size: 20px; font-weight: 500; }
 #bus-count { font-size: 12px; color: var(--muted); }
@@ -67,7 +80,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #loading { position: fixed; inset: 0; display: grid; place-items: center; z-index: 3; background: var(--bg); }
 #loading div { display: flex; flex-direction: column; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
 #loading progress { width: 220px; accent-color: var(--accent); }
-@media (max-width: 760px) { #hint { display: none; } #places { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); } #panel { width: auto; right: max(16px, env(safe-area-inset-right, 0px)); max-height: 46%; } #info { bottom: calc(70px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 760px) { #hint { display: none; } #places { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); } #panel { width: auto; right: max(16px, env(safe-area-inset-right, 0px)); max-height: 46%; } #info { bottom: calc(70px + env(safe-area-inset-bottom, 0px)); } .toast { top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
 </style>
 
 <div id="scene"></div>
@@ -112,6 +125,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 
 <section id="places" class="card" aria-label="Jump to"><div class="places" id="place-list"></div></section>
 <section id="info" class="card" hidden aria-live="polite"></section>
+<div id="bus-toast" class="card toast" role="status" aria-live="polite" hidden>
+  <span class="spin" id="toast-spin" aria-hidden="true"></span>
+  <span class="toast-main"><span id="toast-text">Connecting to the live bus feed…</span><span class="toast-sub" id="toast-sub"></span></span>
+  <button id="toast-retry" hidden>Try again</button>
+</div>
 <div id="hint" class="card">Drag to pan · right-drag to rotate · scroll to zoom</div>
 
 <script type="importmap">
@@ -132,14 +150,18 @@ function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; l
 const rand = rng(1909);
 
 // ------------------------------------------------------------------ load
+// live-feed loading state, shown in a non-blocking pill over the map
+let liveStage = 'Connecting to the live bus feed…', liveT0 = performance.now(), liveErr = '', placeT0 = 0, placeN = 0, placeNt = 0, toastDone = false, toastDoneAt = 0;
 // start fetching live bus positions right away, in parallel with the city data (the feed can take 10-30 s to answer)
 let earlyLiveP = (async () => {
   try {
+    liveStage = 'Finding the newest bus data…';
     const API0 = 'https://open-bus-stride-api.hasadna.org.il';
     const snaps = await fetch(`${API0}/siri_snapshots/list?limit=6&order_by=id%20desc`).then((r) => r.json());
     const sn = snaps.find((x) => x.etl_status === 'loaded') || snaps[0];
     const [Y, Mo, Dd, h, mi] = sn.snapshot_id.split('/').map(Number), st = Date.UTC(Y, Mo - 1, Dd, h, mi);
     let rows = [];
+    liveStage = 'Downloading live bus positions…';
     for (let off = 0; off < 60000; off += 5000) {
       const q = new URLSearchParams({ limit: '5000', offset: String(off), recorded_at_time_from: new Date(st - 5 * 60e3).toISOString(), recorded_at_time_to: new Date(st + 2 * 60e3).toISOString(), lat__greater_or_equal: 32.022, lat__lower_or_equal: 32.152, lon__greater_or_equal: 34.728, lon__lower_or_equal: 34.86 });
       const page = await fetch(`${API0}/siri_vehicle_locations/list?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -1097,7 +1119,7 @@ async function pollLive() {
   if (!rows) {
   let from, to = new Date();
   if (!liveNewest) {
-    if (!liveOk) $('bus-note').textContent = 'Finding the newest data in the live feed…';
+    if (!liveOk) { $('bus-note').textContent = 'Finding the newest data in the live feed…'; liveStage = 'Finding the newest bus data…'; }
     const snaps = await getJSON(`${API}/siri_snapshots/list?limit=6&order_by=id%20desc`);
     const sn = snaps.find((x) => x.etl_status === 'loaded') || snaps[0];
     const [Y, Mo, Dd, h, mi] = sn.snapshot_id.split('/').map(Number), st = Date.UTC(Y, Mo - 1, Dd, h, mi);
@@ -1105,7 +1127,7 @@ async function pollLive() {
   } else from = new Date((liveNewest - 150) * 1000);
   rows = [];
   for (let off = 0; off < 60000; off += 5000) {
-    if (!liveOk) $('bus-note').textContent = `Fetching bus positions${off ? ` (page ${off / 5000 + 1})` : ''}…`;
+    if (!liveOk) { $('bus-note').textContent = `Fetching bus positions${off ? ` (page ${off / 5000 + 1})` : ''}…`; liveStage = 'Downloading live bus positions…'; }
     const q = new URLSearchParams({ limit: '5000', offset: String(off), recorded_at_time_from: from.toISOString(), recorded_at_time_to: to.toISOString(), lat__greater_or_equal: BB.S, lat__lower_or_equal: BB.N, lon__greater_or_equal: BB.W, lon__lower_or_equal: BB.E });
     const page = await getJSON(`${API}/siri_vehicle_locations/list?${q}`);
     rows = rows.concat(page); if (page.length < 5000) break;
@@ -1140,7 +1162,9 @@ async function pollLive() {
   for (const r of liveRides.values()) { const m = routeCache.get(r.lineRef); if (m) Object.assign(r, m); }
 }
 function setStatus(ok, err) {
-  liveOk = ok;
+  if (ok && !liveOk) { placeT0 = placeNt = performance.now(); placeN = 0; }
+  liveErr = ok ? '' : err; liveOk = ok;
+  if (!ok) toastDone = false; // a later failure shows the pill again
   const badge = $('bus-badge'); badge.textContent = ok ? 'LIVE' : 'OFFLINE'; badge.classList.toggle('live', ok);
   $('bus-retry').hidden = ok;
   $('bus-note').textContent = ok
@@ -1154,6 +1178,35 @@ async function refreshLive() {
   try { await pollLive(); setStatus(true); } catch (e) { setStatus(false, e && e.message ? e.message : 'blocked'); } finally { polling = false; }
 }
 $('bus-retry').addEventListener('click', () => { $('bus-note').textContent = 'Connecting…'; refreshLive(); });
+$('toast-retry').addEventListener('click', () => { liveErr = ''; liveT0 = performance.now(); liveStage = 'Connecting to the live bus feed…'; toastDone = false; refreshLive(); });
+function updateToast() {
+  const el = $('bus-toast'); if (!el || $('loading')) return; // the city loader is still up
+  const badge = $('bus-badge');
+  if (toastDone) { if (!el.hidden && performance.now() - toastDoneAt > 2600) el.hidden = true; return; }
+  el.hidden = false; el.classList.remove('ok', 'err');
+  if (innerWidth > 760) { const pr = $('places').getBoundingClientRect(), mid = innerWidth / 2; // stay clear of the places bar
+    el.style.top = (!$('places').hidden && pr.left < mid + 200 && pr.right > mid - 200) ? `${Math.round(pr.bottom + 10)}px` : ''; }
+  const secs = Math.round((performance.now() - liveT0) / 1000);
+  if (liveErr) {
+    el.classList.add('err'); $('toast-spin').hidden = true; $('toast-retry').hidden = false;
+    $('toast-text').textContent = "Live buses couldn't load"; $('toast-sub').textContent = liveErr;
+    badge.textContent = 'OFFLINE'; badge.classList.remove('loading');
+    return;
+  }
+  $('toast-retry').hidden = true;
+  if (!liveOk) {
+    $('toast-spin').hidden = false; $('toast-text').textContent = liveStage;
+    $('toast-sub').textContent = `${secs} s · usually 10–30 s · you can keep exploring`;
+    badge.textContent = 'LOADING'; badge.classList.add('loading');
+    return;
+  }
+  badge.classList.remove('loading');
+  const n = busMesh.count, waiting = performance.now() - placeT0;
+  if (n > placeN * 1.03 + 5) { placeN = n; placeNt = performance.now(); } // still growing
+  if ((n < 20 || performance.now() - placeNt < 1500) && waiting < 15000) { $('toast-spin').hidden = false; $('toast-text').textContent = 'Placing buses on the streets…'; $('toast-sub').textContent = `${n.toLocaleString()} so far`; return; }
+  $('toast-spin').hidden = true; el.classList.add('ok'); $('toast-text').textContent = `${n.toLocaleString()} live buses`; $('toast-sub').textContent = 'Click a bus to follow it';
+  toastDone = true; toastDoneAt = performance.now();
+}
 refreshLive(); setInterval(refreshLive, 60e3);
 
 // ------------------------------------------------------------------ time of day
@@ -1318,6 +1371,7 @@ renderer.setAnimationLoop((now) => {
   const span = Math.min(2200, Math.max(350, camDist * 1.1));
   sun.position.copy(controls.target).addScaledVector(SUN_DIR, 3000); sun.target.position.copy(controls.target);
   const sc = sun.shadow.camera; if (sc.right !== span) { sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
+  if (frame % 15 === 0) updateToast();
   if (frame % 10 === 0) {
     const reach = Math.max(1100, camDist * 1.3);
     for (const t of tiles.values()) {
