@@ -1635,12 +1635,15 @@ const MAXB = 2000;
 const busGroup = new THREE.Group(); scene.add(busGroup);
 const busMesh = { count: 0, visible: true }; // totals across operators
 const opMeshes = new Map(); let busNight = 0;
+// after dark a vehicle is lit like the street around it: its paint is toned down with the night instead of glowing, so a white bus is not a white shape in a dark street
+const busTone = (mt) => { if (!mt.color) return; if (!mt.userData.c0) { mt.userData.c0 = mt.color.clone(); if (mt.map && mt.emissive && !mt.emissiveMap) { mt.emissiveMap = mt.map; mt.userData.self = true; mt.needsUpdate = true; } }
+  mt.color.copy(mt.userData.c0).multiplyScalar(1 - 0.28 * busNight); if (mt.userData.self) mt.emissive.setScalar(0.11 * busNight); }; // its own livery, faintly: the street light it catches
 const busKit = new THREE.InstancedMesh(busKitGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), MAXB); busKit.count = 0; busKit.castShadow = true; busKit.frustumCulled = false; busGroup.add(busKit);
 function opMesh(op) {
   const key = LIVERY[op] ? op : '_generic'; let m = opMeshes.get(key); if (m) return m;
   const L = LIVERY[op] || GENERIC, sideR = new THREE.MeshLambertMaterial({ map: sideTexture(L, true) }), sideL = new THREE.MeshLambertMaterial({ map: sideTexture(L, false) });
   m = new THREE.InstancedMesh(busBodyGeo, [new THREE.MeshLambertMaterial({ map: frontTex(L) }), new THREE.MeshLambertMaterial({ map: backTex(L) }), roofMat, floorMat, sideR, sideL], MAXB);
-  for (const mt of m.material) if (mt.emissive) mt.emissive.setScalar(busNight * 0.25);
+  for (const mt of m.material) busTone(mt);
   m.count = 0; m.castShadow = true; m.frustumCulled = false; m.userData = { kind: 'bus', slots: new Int32Array(MAXB) }; busGroup.add(m); opMeshes.set(key, m); return m;
 }
 // LED sign atlas: 2 columns x 64 rows of 1024x32 px slots; the shader samples it as a dot matrix and scrolls long destinations
@@ -2424,7 +2427,7 @@ function applyTod(T) {
   for (const ts of towerSigns) { const want = T.night > 0.45 ? ts.night : ts.day; if (ts.mat.map !== want) { ts.mat.map = want; ts.mat.needsUpdate = true; } }
   lamps.visible = T.lamps > 0.02; lamps.material.opacity = T.lamps; lampPools.visible = T.lamps > 0.02; lampPools.material.uniforms.uK.value = T.lamps * 0.34;
   for (const m of tramGlowMats) m.emissiveIntensity = T.night; // the saloon lights show through the glazing after dark
-  busNight = T.night > 0.5 ? 0.35 : 0; for (const m of opMeshes.values()) for (const mt of m.material) if (mt.emissive) mt.emissive.setScalar(busNight * 0.25);
+  busNight = T.night; for (const m of [...opMeshes.values(), ...Object.values(tramSolid)]) for (const mt of m.material) busTone(mt); busTone(busKit.material);
 }
 function nowTod() { // blend presets by the real sun over Tel Aviv
   const { az, el } = sunPos(new Date(), 32.08, 34.78), deg = el * 180 / Math.PI;
