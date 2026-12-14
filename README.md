@@ -34,6 +34,7 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
 - **Hebrew and English.** The whole interface switches language and direction (RTL/LTR).
 - **Street level.** Close to the street the city gains detail built only around the viewer: textured asphalt and pavers, kerbs, windows and balconies with real depth, full trees, lamp posts and traffic lights. Phones get a lighter version and the resolution adapts to the frame rate.
 - **Photographic view (`P`).** Real aerial imagery replaces the drawn ground, sea, beaches and parks, and is also laid on the roofs of the 3D buildings, so from above the city reads as a photograph with depth. Below about 400 m from the street the imagery (0.3 to 0.5 m per pixel) fades into the drawn ground, which stays sharp. Off until asked for: each first switch-on in a visit uses one session of a monthly quota.
+- **Touch.** One finger pans; two fingers pinch to zoom about the point between them, twist to turn the map, and slide up or down together to tilt. Double tap zooms in, a two-finger tap zooms out. The mouse wheel and trackpad pinch zoom towards the pointer.
 - **Map tools.** Face north, my location with the nearest stops, a share link that keeps the view, a screenshot, a guided tour and keyboard shortcuts (`?`).
 
 ## Data sources and licences

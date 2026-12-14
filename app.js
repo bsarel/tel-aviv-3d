@@ -2310,6 +2310,54 @@ function writeHash() {
 }
 const HASH = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((kv) => kv.split('=')));
 if (HASH.c) { const [x, y, dist, az, pol] = HASH.c.split(',').map(Number); if ([x, y, dist, az, pol].every(Number.isFinite)) { controls.target.set(x, 0, -y); camera.position.set(x + dist * Math.sin(pol) * Math.sin(az), dist * Math.cos(pol), -y + dist * Math.sin(pol) * Math.cos(az)); controls.update(); } }
+// ---- touch gestures, as on a phone map. One finger pans. Two fingers: pinch zooms about the point between them, a
+// twist turns the map about that point, moving both together pans, and sliding both up or down tilts. The ground
+// under the fingers stays under the fingers. Double tap zooms in, a two-finger tap zooms out.
+controls.touches.TWO = null; // two-finger gestures are handled here, not by the orbit controls
+controls.zoomToCursor = true; // wheel and trackpad pinch zoom towards the pointer
+{
+  const el = renderer.domElement, pts = new Map(), gRay = new THREE.Raycaster(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), nd = new THREE.Vector2(), P = new THREE.Vector3(), G1 = new THREE.Vector3(), off = new THREE.Vector3(), sph = new THREE.Spherical(), UP = new THREE.Vector3(0, 1, 0);
+  const groundAt = (cx, cy, out) => { const rc = el.getBoundingClientRect(); nd.set(((cx - rc.left) / rc.width) * 2 - 1, -((cy - rc.top) / rc.height) * 2 + 1); camera.updateMatrixWorld(); gRay.setFromCamera(nd, camera); const hit = gRay.ray.intersectPlane(gPlane, out); return hit && hit.distanceTo(camera.position) < 20000 ? hit : null; };
+  const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, ay: a.y, by: b.y }; };
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const zoomAbout = (pivot, k, ms) => { const d = camera.position.distanceTo(controls.target) / k; if (d < controls.minDistance || d > controls.maxDistance) return; // k > 1 zooms in
+    const toP = pivot.clone().add(camera.position.clone().sub(pivot).divideScalar(k)), toT = pivot.clone().add(controls.target.clone().sub(pivot).divideScalar(k));
+    if (ms) fly = { t0: performance.now(), fromT: controls.target.clone(), toT, fromP: camera.position.clone(), toP, dur: ms }; else { camera.position.copy(toP); controls.target.copy(toT); } };
+  let g = null, lastTap = null, touchT = -1e9;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || cockpitOn) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });
+    if (pts.size === 2 && !(fly && fly.follow)) { const t = two(); g = { ...t, mode: null, ay0: t.ay, by0: t.by, d0: t.d, ang0: t.ang, mx0: t.mx, my0: t.my, rot: false, t0: performance.now() }; fly = null; controls.dispatchEvent({ type: 'start' }); }
+  });
+  el.addEventListener('pointermove', (e) => {
+    const p = pts.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; if (!g || pts.size !== 2) return; const t = two();
+    if (!g.mode) { // which gesture this is shows in its first centimetre
+      const da = t.ay - g.ay0, db = t.by - g.by0, dd = Math.abs(t.d - g.d0), dang = Math.abs(wrap(t.ang - g.ang0));
+      if (Math.abs(da) > 12 && Math.abs(db) > 12 && da * db > 0 && dd < 16 && dang < 0.12 && Math.abs(t.mx - g.mx0) < 18) g.mode = 'tilt';
+      else if (dd > 10 || dang > 0.13 || Math.hypot(t.mx - g.mx0, t.my - g.my0) > 16) g.mode = 'pinch';
+      if (!g.mode) return; Object.assign(g, { d: t.d, ang: t.ang, mx: t.mx, my: t.my }); return;
+    }
+    if (g.mode === 'tilt') { off.copy(camera.position).sub(controls.target); sph.setFromVector3(off); sph.phi = Math.max(0.03, Math.min(controls.maxPolarAngle, sph.phi - (t.my - g.my) * 0.006)); camera.position.copy(controls.target).add(off.setFromSpherical(sph)); }
+    else {
+      const pivot = follow ? P.copy(controls.target) : groundAt(g.mx, g.my, P) || P.copy(controls.target);
+      const k = t.d / g.d, dist = camera.position.distanceTo(controls.target) / k;
+      if (dist >= controls.minDistance && dist <= controls.maxDistance) { camera.position.sub(pivot).divideScalar(k).add(pivot); if (!follow) controls.target.sub(pivot).divideScalar(k).add(pivot); }
+      if (!g.rot && Math.abs(wrap(t.ang - g.ang0)) > 0.17) { g.rot = true; g.ang = t.ang; } // a pinch is never quite straight: turning starts only past ten degrees
+      if (g.rot) { const a = wrap(t.ang - g.ang); camera.position.sub(pivot).applyAxisAngle(UP, a).add(pivot); if (!follow) controls.target.sub(pivot).applyAxisAngle(UP, a).add(pivot); }
+      camera.lookAt(controls.target); // the turn changed where the camera faces: aim it before measuring where the fingers now point
+      if (!follow && groundAt(t.mx, t.my, G1)) { G1.sub(pivot).negate(); G1.y = 0; camera.position.add(G1); controls.target.add(G1); } // the point between the fingers moves with them
+    }
+    camera.lookAt(controls.target); Object.assign(g, { d: t.d, ang: t.ang, mx: t.mx, my: t.my });
+  });
+  const lift = (e) => {
+    const p = pts.get(e.pointerId); if (!p) return; pts.delete(e.pointerId); const now = performance.now(); touchT = now;
+    if (g) { if (!g.mode && now - g.t0 < 280 && !follow) zoomAbout(groundAt(g.mx0, g.my0, P) || controls.target, 0.5, 260); // two-finger tap
+      if (pts.size < 2) { g = null; controls.dispatchEvent({ type: 'end' }); } lastTap = null; return; }
+    if (e.type === 'pointerup' && pts.size === 0 && now - p.t < 260 && Math.hypot(p.x - p.x0, p.y - p.y0) < 8) { // a tap; a second one right after it at the same spot zooms in
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 32 && !follow && !cockpitOn) { const hit = groundAt(p.x, p.y, P); if (hit) zoomAbout(hit, 2, 260); lastTap = null; } else lastTap = { x: p.x, y: p.y, t: now }; }
+  };
+  el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift);
+  el.addEventListener('dblclick', (e) => { if (follow || cockpitOn || performance.now() - touchT < 700) return; /* a double tap is handled above */ const hit = groundAt(e.clientX, e.clientY, P); if (hit) zoomAbout(hit, 2, 260); });
+}
 let pendingFollowVeh = HASH.f || null;
 // while following, a rotate or zoom by the viewer becomes the new camera offset around the bus
 controls.addEventListener('start', () => { if (follow && !(fly && fly.follow)) orbiting = true; });
@@ -2785,4 +2833,4 @@ function sceneAudit() {
   o.counts = { shelters: shownStops.length, signals: signalPoles.length, lamps: lampList.length, benches: benches.length, buildingsOnRoad, shelterFootprints, treesInBuilding, treesAtShelters };
   return o;
 }
-window.__city = { lmLog, setFollowView, frameLoop, sceneAudit, stops: shownStops, near, getPR: () => prNow, facadeUniforms, phRT, PH, setPhoto, world, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
+window.__city = { lmLog, setFollowView, frameLoop, sceneAudit, canvas: renderer.domElement, stops: shownStops, near, getPR: () => prNow, facadeUniforms, phRT, PH, setPhoto, world, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
