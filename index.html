@@ -100,6 +100,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .lrow button { font: 500 11.5px var(--font-ui); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
 .mini { font-size: 11px; color: var(--muted); }
 .speed-legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
+#cockpit { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+#ck-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+#ck-wheel { position: absolute; left: 14%; bottom: -15vh; width: 44vh; height: 44vh; }
+#ck-hud { position: absolute; left: 50%; bottom: 3.2vh; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; direction: ltr; background: #0b0d10; border: 1px solid #2c3138; border-radius: 12px; padding: 10px 18px; color: #e8edf2; box-shadow: inset 0 0 18px rgba(0,0,0,.6); max-width: 60vw; }
+#ck-speed b { font: 700 40px/1 var(--font-num, ui-monospace, monospace); color: #ffb84a; } #ck-speed span { display: block; font-size: 11px; color: #8d98a5; text-align: center; }
+#ck-trip { display: flex; gap: 12px; align-items: center; min-width: 0; } #ck-line { font: 700 22px/1 var(--font-num, ui-monospace, monospace); background: #1d4f91; border-radius: 7px; padding: 6px 10px; }
+#ck-trip small { color: #8d98a5; font-size: 11px; } #ck-next { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+#ck-exit { position: absolute; top: calc(64px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); pointer-events: auto; background: rgba(20,23,27,.86); color: #e8edf2; border: 1px solid #3a414a; border-radius: 999px; padding: 8px 16px; font: inherit; font-size: 13px; cursor: pointer; }
+#ck-hint { position: absolute; top: calc(104px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); color: #fff; font-size: 12px; text-shadow: 0 1px 3px rgba(0,0,0,.8); opacity: .85; }
+body.driver #info, body.driver #hint, body.driver #mapbtns, body.driver #panel, body.driver #search { display: none !important; }
+@media (max-width: 760px) { #ck-wheel { left: 2%; width: 34vh; height: 34vh; } #ck-speed b { font-size: 30px; } #ck-hud { max-width: 84vw; padding: 8px 12px; } }
 #info { inset-inline-end: calc(max(16px, env(safe-area-inset-right, 0px)) + 56px); max-height: calc(100% - 96px); overflow: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: 300px; max-width: calc(100% - 32px); padding: 12px 14px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 #info .t { font-size: 15px; font-weight: 700; }
 #info .row { display: flex; justify-content: space-between; gap: 10px; }
@@ -182,6 +193,18 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   <span class="toast-main"><span id="toast-text">Connecting to the live bus feed…</span><span class="toast-sub" id="toast-sub"></span></span>
   <button id="toast-retry" hidden>Try again</button>
 </div>
+<div id="cockpit" hidden>
+  <svg id="ck-frame" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 0 L46 0 L20 600 L0 600 Z" fill="#14171b"/><path d="M1000 0 L954 0 L980 600 L1000 600 Z" fill="#14171b"/>
+    <path d="M0 0 H1000 V26 Q500 44 0 26 Z" fill="#14171b"/>
+    <path d="M0 600 V470 Q250 432 500 438 Q750 432 1000 470 V600 Z" fill="#1b1f24"/>
+    <path d="M0 470 Q250 432 500 438 Q750 432 1000 470" fill="none" stroke="#343a42" stroke-width="3"/>
+  </svg>
+  <svg id="ck-wheel" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="84" fill="none" stroke="#0e1013" stroke-width="18"/><circle cx="100" cy="100" r="84" fill="none" stroke="#2c3138" stroke-width="3"/><circle cx="100" cy="100" r="24" fill="#22262c"/><path d="M100 124 V184 M78 96 L20 78 M122 96 L180 78" stroke="#16191d" stroke-width="15" stroke-linecap="round"/></svg>
+  <div id="ck-hud"><div id="ck-speed"><b>0</b><span></span></div><div id="ck-trip"><span id="ck-line"></span><div><small id="ck-nextl"></small><div id="ck-next" dir="auto"></div></div></div></div>
+  <button id="ck-exit" type="button"></button>
+  <div id="ck-hint"></div>
+</div>
 <div id="hint" class="card" data-i18n="hint">Drag to pan · right-drag to rotate · scroll to zoom</div>
 
 <script type="importmap">
@@ -259,8 +282,8 @@ const DICT = {
     gLines: 'Lines', gStops: 'Stops', gAddr: 'Addresses', gStreets: 'Streets', gPlaces: 'Places', quick: 'Jump to', noRes: 'No results',
     dirTo: 'to {d}', liveOnLine: 'Buses on the line now', noneOnLine: 'No buses of this line on the map right now', bunched: 'bunched', follow: 'Follow', close: 'Close', stopsCount: '{n} stops in the city', routeNote: 'Route from the MOT timetable (GTFS).',
     north: 'Face north (N)', locate: 'My location', share: 'Copy link to this view', shot: 'Save image', tour: 'Guided tour', helpT: 'Keyboard shortcuts (?)', copied: 'Link copied', outside: 'Your location is outside the map', geoFail: "Couldn't get your location", nearest: 'Nearest stops', walk: '{m} min walk', youHere: 'Your location',
-    helpTitle: 'Keyboard shortcuts', keys: [['/', 'Search'], ['Esc', 'Close / stop following'], ['F', 'Follow the bus nearest the centre'], ['[  ]', 'Previous / next bus on the same line'], ['N', 'Face north'], ['1 2 3 4', 'Now · day · dusk · night'], ['L', 'עברית / English'], ['?', 'This help']],
-    lineView: 'Show the whole line', tourOn: 'Tour running · press any key or drag to stop', wx: { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 51: 'Drizzle', 61: 'Rain', 71: 'Snow', 80: 'Showers', 95: 'Thunderstorm' }, wind: 'wind {v} km/h',
+    helpTitle: 'Keyboard shortcuts', keys: [['/', 'Search'], ['Esc', 'Close / stop following'], ['F', 'Follow the bus nearest the centre'], ['V', "Driver's view while following"], ['[  ]', 'Previous / next bus on the same line'], ['N', 'Face north'], ['1 2 3 4', 'Now · day · dusk · night'], ['L', 'עברית / English'], ['?', 'This help']],
+    viewDriver: "Driver's view (V)", viewOut: 'Back to outside view (V)', nextStop: 'Next stop', ckHint: 'Drag to look around', lineView: 'Show the whole line', tourOn: 'Tour running · press any key or drag to stop', wx: { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 51: 'Drizzle', 61: 'Rain', 71: 'Snow', 80: 'Showers', 95: 'Thunderstorm' }, wind: 'wind {v} km/h',
   },
   he: {
     title: 'תל אביב בתלת־ממד', sub: 'כל בניין עירוני עם הגובה המדוד ושנת הבנייה, ואוטובוסים בזמן אמת. לחצו על בניין, רחוב, תחנה או אוטובוס; לחיצה על אוטובוס מתחילה מעקב.',
@@ -284,8 +307,8 @@ const DICT = {
     gLines: 'קווים', gStops: 'תחנות', gAddr: 'כתובות', gStreets: 'רחובות', gPlaces: 'מקומות', quick: 'קפיצה אל', noRes: 'אין תוצאות',
     dirTo: 'אל {d}', liveOnLine: 'אוטובוסים בקו עכשיו', noneOnLine: 'אין כרגע אוטובוסים של הקו על המפה', bunched: 'צפוף', follow: 'מעקב', close: 'סגירה', stopsCount: '{n} תחנות בעיר', routeNote: 'המסלול מלוח הזמנים של משרד התחבורה (GTFS).',
     north: 'פנה צפונה (N)', locate: 'המיקום שלי', share: 'העתקת קישור למבט הזה', shot: 'שמירת תמונה', tour: 'סיור מודרך', helpT: 'קיצורי מקלדת (?)', copied: 'הקישור הועתק', outside: 'המיקום שלך מחוץ למפה', geoFail: 'לא הצלחנו לקבל את המיקום', nearest: 'התחנות הקרובות', walk: '{m} דק\' הליכה', youHere: 'המיקום שלך',
-    helpTitle: 'קיצורי מקלדת', keys: [['/', 'חיפוש'], ['Esc', 'סגירה / הפסקת מעקב'], ['F', 'מעקב אחרי האוטובוס הקרוב למרכז'], ['[  ]', 'האוטובוס הקודם / הבא באותו קו'], ['N', 'פנה צפונה'], ['1 2 3 4', 'עכשיו · יום · דמדומים · לילה'], ['L', 'עברית / English'], ['?', 'העזרה הזאת']],
-    lineView: 'הצגת הקו כולו', tourOn: 'סיור פעיל · כל מקש או גרירה עוצרים', wx: { 0: 'בהיר', 1: 'בהיר ברובו', 2: 'מעונן חלקית', 3: 'מעונן', 45: 'ערפל', 51: 'טפטוף', 61: 'גשם', 71: 'שלג', 80: 'ממטרים', 95: 'סופת רעמים' }, wind: 'רוח {v} קמ"ש',
+    helpTitle: 'קיצורי מקלדת', keys: [['/', 'חיפוש'], ['Esc', 'סגירה / הפסקת מעקב'], ['F', 'מעקב אחרי האוטובוס הקרוב למרכז'], ['V', 'מבט נהג בזמן מעקב'], ['[  ]', 'האוטובוס הקודם / הבא באותו קו'], ['N', 'פנה צפונה'], ['1 2 3 4', 'עכשיו · יום · דמדומים · לילה'], ['L', 'עברית / English'], ['?', 'העזרה הזאת']],
+    viewDriver: 'מבט נהג (V)', viewOut: 'חזרה למבט מבחוץ (V)', nextStop: 'התחנה הבאה', ckHint: 'גרירה כדי להביט לצדדים', lineView: 'הצגת הקו כולו', tourOn: 'סיור פעיל · כל מקש או גרירה עוצרים', wx: { 0: 'בהיר', 1: 'בהיר ברובו', 2: 'מעונן חלקית', 3: 'מעונן', 45: 'ערפל', 51: 'טפטוף', 61: 'גשם', 71: 'שלג', 80: 'ממטרים', 95: 'סופת רעמים' }, wind: 'רוח {v} קמ"ש',
   },
 };
 const t = (k, v) => { let x = DICT[LANG][k] ?? DICT.en[k] ?? k; if (v && typeof x === 'string') for (const [a, b] of Object.entries(v)) x = x.replace(`{${a}}`, b); return x; };
@@ -1552,7 +1575,7 @@ let lblRects = []; let showLabels = true, lineFilter = null; const v3 = new THRE
 function updateLabels() {
   const W = renderer.domElement.clientWidth, H = renderer.domElement.clientHeight; lblMat.uniforms.uRes.value.set(W, H);
   const camD = camera.position.distanceTo(controls.target); lblRects = []; let n = 0;
-  if (!showLabels || !busGroup.visible || (camD > 7000 && !lineFilter)) { lblGeo.instanceCount = 0; return; }
+  if (!showLabels || cockpitOn || !busGroup.visible || (camD > 7000 && !lineFilter)) { lblGeo.instanceCount = 0; return; } // from the driver's seat the signs on the buses themselves do the job
   const cand = [];
   for (let i = 0; i < busMesh.count; i++) {
     const sl = busSlots[i]; if (!sl || !sl.r.line || sl.r.line === '?') continue;
@@ -2180,7 +2203,7 @@ function busInfo(r, s) {
     for (let j = 0; j < r.rt.st.length && items.length < 5; j++) { const d = r.rt.sd[j] - s.sAlong; if (d > 15) items.push(`<div class="lrow"><span class="ds" dir="auto">${esc(trStopName(r.rt.st[j]))}</span><span class="eta">${d / v < 45 ? t('nowS') : t('mins', { m: Math.max(1, Math.round(d / v / 60)) })}</span></div>`); }
     if (items.length) next = `<div class="mini" style="margin-top:4px">${t('nextStops')}</div>${items.join('')}`;
   }
-  return `<div class="t" dir="auto">${r.rail ? t('lightRail') : `${t('line')} ${esc(r.line)} · ${esc(opTxt(r))}`}</div>${r.to ? row(t('towards'), esc(destTxt(r))) : ''}${row(t('speed'), `${s.kmh} ${t('kmh')}`)}${r.rail ? '' : row(t('vehicle'), esc(r.veh))}${row(t('lastGps'), t('sAgo', { s: Math.max(0, Math.round(clock - s.last)) }))}${s.under ? `<div class="mini">${t('underground')}</div>` : ''}${next}<div class="seg" style="margin-top:4px">${r.rt ? `<button data-line="${r.rt.a}|${r.rt.s}">${t('lineView')}</button>` : ''}<button data-act="unfollow">${t('stopFollow')}</button></div>`;
+  return `<div class="t" dir="auto">${r.rail ? t('lightRail') : `${t('line')} ${esc(r.line)} · ${esc(opTxt(r))}`}</div>${r.to ? row(t('towards'), esc(destTxt(r))) : ''}${row(t('speed'), `${s.kmh} ${t('kmh')}`)}${r.rail ? '' : row(t('vehicle'), esc(r.veh))}${row(t('lastGps'), t('sAgo', { s: Math.max(0, Math.round(clock - s.last)) }))}${s.under ? `<div class="mini">${t('underground')}</div>` : ''}${next}<div class="seg" style="margin-top:4px">${r.rt ? `<button data-line="${r.rt.a}|${r.rt.s}">${t('lineView')}</button>` : ''}<button data-act="view">${t('viewDriver')}</button><button data-act="unfollow">${t('stopFollow')}</button></div>`;
 }
 function startFollow(r, s) {
   follow = r.id; followPrev = null; followLost = 0; orbiting = false; followStartT = performance.now(); followSide = null; followYaw = s.yaw; followCam = { ...(r.rail ? FOLLOW_RAIL : FOLLOW_CAM0) }; followAim = r.rail ? AIM_RAIL : FOLLOW_AIM;
@@ -2188,10 +2211,40 @@ function startFollow(r, s) {
   fly = { t0: performance.now(), fromT: controls.target.clone(), toT, fromP: camera.position.clone(), toP: busLocal(s.x, s.y, s.yaw, followCam.f, followCam.r, followCam.up), follow: true, dur: Math.max(1100, Math.min(2600, 900 + far * 0.9)), arc: Math.min(380, far * 0.28) };
   panelFn = null; clearHighlight(); show(busInfo(r, s));
 }
-function stopFollow() { follow = null; followPrev = null; }
+function stopFollow() { follow = null; followPrev = null; followView = 'front'; applyCockpit(false); }
+// driver's view: the camera sits at the driver's eye, just ahead of the windscreen, and looks down the road; drag to look around
+let followView = 'front', cockpitOn = false, drvYaw = null, lookYaw = 0, lookPitch = 0, looking = false, lookX = 0, lookY = 0;
+function applyCockpit(on) {
+  if (on === cockpitOn) return; cockpitOn = on;
+  $('cockpit').hidden = !on; document.body.classList.toggle('driver', on); controls.enabled = !on;
+  camera.fov = on ? 66 : 38; camera.near = on ? 0.35 : 1.5; camera.updateProjectionMatrix();
+  if (on) { fly = null; orbiting = false; drvYaw = null; lookYaw = lookPitch = 0; $('ck-exit').textContent = t('viewOut'); $('ck-hint').textContent = t('ckHint'); $('ck-nextl').textContent = t('nextStop'); }
+  else { followSide = null; looking = false; }
+}
+function setFollowView(v) { if (!follow) return; followView = v; if (v !== 'driver') applyCockpit(false); }
+$('ck-exit').addEventListener('click', () => setFollowView('front'));
+renderer.domElement.addEventListener('pointerdown', (e) => { if (cockpitOn) { looking = true; lookX = e.clientX; lookY = e.clientY; } });
+addEventListener('pointermove', (e) => { if (!cockpitOn || !looking) return; lookYaw = Math.max(-2.3, Math.min(2.3, lookYaw - (e.clientX - lookX) * 0.005)); lookPitch = Math.max(-0.45, Math.min(0.55, lookPitch - (e.clientY - lookY) * 0.003)); lookX = e.clientX; lookY = e.clientY; });
+addEventListener('pointerup', () => { looking = false; });
+function driverTick(sl) {
+  const { x, y, yaw } = sl.s, r = sl.r, rail = r.rail || r.op === 'תבל';
+  let d = yaw - (drvYaw ?? yaw); d = Math.atan2(Math.sin(d), Math.cos(d)); drvYaw = (drvYaw ?? yaw) + d * (1 - Math.exp(-frameDt * 7));
+  if (!looking) { const k = Math.exp(-frameDt * 1.8); lookYaw *= k; lookPitch *= k; } // the view drifts back to the road
+  const P = busLocal(x, y, drvYaw, rail ? 16.9 : 6.3, rail ? 0 : -0.7, rail ? 2.75 : 2.2), a = drvYaw + lookYaw, cp = Math.cos(lookPitch);
+  camera.position.copy(P); controls.target.set(P.x + Math.cos(a) * cp * 40, P.y - 2.2 + Math.sin(lookPitch) * 40, P.z - Math.sin(a) * cp * 40); camera.lookAt(controls.target);
+  followPrev = new THREE.Vector3(x, 0, -y);
+  $('ck-wheel').style.transform = `rotate(${(-d * 520).toFixed(1)}deg)`; // the wheel turns with the bus
+  if (frame % 12 === 0) {
+    $('ck-speed').firstChild.textContent = sl.s.kmh; $('ck-speed').lastChild.textContent = t('kmh');
+    $('ck-line').textContent = rail ? 'R' : r.line; $('ck-line').style.background = rail ? '#c0392b' : opColor(r.op);
+    let nx = ''; if (r.rt && sl.s.sAlong != null) for (let j = 0; j < r.rt.st.length; j++) if (r.rt.sd[j] - sl.s.sAlong > 15) { nx = trStopName(r.rt.st[j]); break; }
+    $('ck-next').textContent = nx || destTxt(r) || ''; $('ck-nextl').textContent = nx ? t('nextStop') : t('towards');
+  }
+}
 addEventListener('keydown', (e) => {
   if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === 'Escape') { if (!$('help').hidden) { $('help').hidden = true; return; } stopFollow(); show(''); }
+  if (e.key === 'Escape') { if (!$('help').hidden) { $('help').hidden = true; return; } if (followView === 'driver') { setFollowView('front'); return; } stopFollow(); show(''); }
+  if (e.key.toLowerCase() === 'v' && follow && !e.ctrlKey && !e.metaKey && !e.altKey) setFollowView(followView === 'driver' ? 'front' : 'driver');
   if ((e.key === ']' || e.key === '[') && follow) stepOnLine(e.key === ']' ? 1 : -1);
 });
 function stepOnLine(dir) { // next / previous bus of the same line and direction, by position along the route
@@ -2229,6 +2282,8 @@ function followTick() {
   let sl = null; for (let i = 0; i < busMesh.count; i++) if (busSlots[i].r.id === follow) { sl = busSlots[i]; break; }
   if (!sl) { if (++followLost > 600) { stopFollow(); show(''); } return; }
   followLost = 0;
+  const drv = followView === 'driver' && !sl.s.under; applyCockpit(drv); // in the tunnel the view steps outside
+  if (drv) { followYaw = sl.s.yaw; driverTick(sl); return; }
   const { x, y, yaw } = sl.s;
   let d = yaw - followYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); followYaw += d * (1 - Math.exp(-frameDt * 3)); // turn with the bus, smoothly
   // the camera never sits inside a building or a tree crown: on a narrow street it swings over the road ahead of the bus (or to the other side)
@@ -2322,6 +2377,7 @@ function showLine(k) {
 }
 $('info').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'view') { setFollowView('driver'); return; }
   if (b.dataset.act === 'unfollow' || b.dataset.act === 'close') { stopFollow(); show(''); }
   if (b.dataset.follow) { const sl = busSlots.slice(0, busMesh.count).find((x) => String(x.r.id) === b.dataset.follow); if (sl) startFollow(sl.r, sl.s); }
   if (b.dataset.line) { stopFollow(); showLine(b.dataset.line); }
@@ -2581,7 +2637,7 @@ function audit(sec = 30, every = 2) {
   });
   R0.worstOff = +R0.worstOff.toFixed(2); return R0;
 }
-window.__city = { lmLog, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
+window.__city = { lmLog, setFollowView, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
 </script>
 
 </html>

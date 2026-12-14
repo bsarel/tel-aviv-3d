@@ -25,6 +25,7 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
   - Buses wear approximate operator colours and a front LED sign that alternates the destination in Hebrew and English. Line numbers float above every vehicle.
   - Red Line light rail trains run on the rails and show as translucent in the tunnel section.
   - Headlights and tail lights come on at dusk and night.
+  - While following, `V` switches to the driver's view: the road through the windscreen, a dashboard with speed, line and next stop, and drag to look around. `Esc` steps back outside.
   - Click a bus to follow it. The panel shows its next stops with estimated arrival times. `[` and `]` move to the previous or next bus on the same line.
 - **Search.** Lines, stops, addresses, streets, neighbourhoods and places, in Hebrew or English (`/` or Ctrl+K).
 - **Lines and stops.** A line view draws the route and all its live buses, and shows where they bunch. A stop panel lists the lines that serve it and the buses on the way, with estimated arrival times.
