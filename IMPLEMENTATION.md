@@ -37,6 +37,7 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | Next / previous bus on the same line (`[` `]`) | done | |
 | URL keeps camera, followed vehicle, language, layers | done | `#c=x,y,dist,az,pol&f=vehicle&t=time&l=lang` |
 | Wider, higher follow camera for 33 m trains | done | |
+| Following does not pin the view | done | rotating or zooming re-frames the vehicle; dragging the map away releases the camera while the vehicle stays selected and its panel open; the target button in the panel flies back to it |
 | Driver's view while following (`V`) | done | camera at the driver's eye just ahead of the windscreen; drag to look around; cockpit overlay with speed, line and next stop; steps outside in the rail tunnel |
 
 ## Language

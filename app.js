@@ -2467,8 +2467,9 @@ $('collapse').addEventListener('click', () => setPanelMin(!$('panel').classList.
 const PHONE = matchMedia('(max-width: 760px)'); if (PHONE.matches) setPanelMin(true);
 new MutationObserver(() => { const el = $('info'), on = !el.hidden; document.body.classList.toggle('has-info', on);
   if (on && !$('info-x')) { const b = document.createElement('button'); b.id = 'info-x'; b.type = 'button'; b.textContent = '✕'; b.setAttribute('aria-label', isEn() ? 'Close' : 'סגירה'); el.prepend(b); }
+  if (on && follow && !$('info-c')) { const b = document.createElement('button'); b.id = 'info-c'; b.type = 'button'; b.title = isEn() ? 'Back to the vehicle' : 'חזרה לכלי הרכב'; b.setAttribute('aria-label', b.title); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>'; ($('info-x') || el.firstChild).after(b); }
   if (on && PHONE.matches) setPanelMin(true); }).observe($('info'), { childList: true, attributes: true, attributeFilter: ['hidden'] });
-$('info').addEventListener('click', (e) => { if (e.target.id === 'info-x') { e.stopPropagation(); stopFollow(); show(''); } });
+$('info').addEventListener('click', (e) => { if (e.target.id === 'info-x') { e.stopPropagation(); stopFollow(); show(''); } else if (e.target.closest('#info-c')) { e.stopPropagation(); recentreFollow(); } });
 $('bus-toast').addEventListener('click', (e) => { if (e.target.closest('button')) return; $('bus-toast').hidden = true; toastDone = true; toastDoneAt = 0; }); // a tap puts the status pill away
 renderer.domElement.addEventListener('pointerdown', () => { if (PHONE.matches && !$('panel').classList.contains('min')) setPanelMin(true); }); // touching the map closes the open menu
 let fly = null;
@@ -2549,19 +2550,20 @@ function busInfo(r, s) {
   return `<div class="t" dir="auto">${r.rail ? t('lightRail') : `${t('line')} ${esc(r.line)} · ${esc(opTxt(r))}`}</div>${r.to ? row(t('towards'), esc(destTxt(r))) : ''}${row(t('speed'), `${s.kmh} ${t('kmh')}`)}${r.rail ? '' : row(t('vehicle'), esc(r.veh))}${row(t('lastGps'), t('sAgo', { s: Math.max(0, Math.round(clock - s.last)) }))}${s.under ? `<div class="mini">${t('underground')}</div>` : ''}${next}<div class="seg" style="margin-top:4px">${r.rt ? `<button data-line="${r.rt.a}|${r.rt.s}">${t('lineView')}</button>` : ''}<button data-act="view">${t('viewDriver')}</button><button data-act="unfollow">${t('stopFollow')}</button></div>`;
 }
 function startFollow(r, s) {
+  setFollowFree(false);
   follow = r.id; followPrev = null; followLost = 0; orbiting = false; followStartT = performance.now(); followSide = null; followYaw = s.yaw; followCam = { ...(r.rail ? FOLLOW_RAIL : FOLLOW_CAM0) }; followAim = r.rail ? AIM_RAIL : FOLLOW_AIM;
   const toT = busLocal(s.x, s.y, s.yaw, followAim.f, 0, followAim.up), far = controls.target.distanceTo(toT);
   fly = { t0: performance.now(), fromT: controls.target.clone(), toT, fromP: camera.position.clone(), toP: busLocal(s.x, s.y, s.yaw, followCam.f, followCam.r, followCam.up), follow: true, dur: Math.max(1100, Math.min(2600, 900 + far * 0.9)), arc: Math.min(380, far * 0.28) };
   panelFn = null; clearHighlight(); show(busInfo(r, s));
 }
-function stopFollow() { follow = null; followPrev = null; followView = 'front'; applyCockpit(false); }
+function stopFollow() { setFollowFree(false); follow = null; followPrev = null; followView = 'front'; applyCockpit(false); }
 // driver's view: the camera sits at the driver's eye, just ahead of the windscreen, and looks down the road; drag to look around
 let followView = 'front', cockpitOn = false, drvYaw = null, lookYaw = 0, lookPitch = 0, looking = false, lookX = 0, lookY = 0;
 function applyCockpit(on) {
   if (on === cockpitOn) return; cockpitOn = on;
   $('cockpit').hidden = !on; document.body.classList.toggle('driver', on); controls.enabled = !on;
   camera.fov = on ? 66 : 38; camera.near = on ? 0.35 : 1.5; camera.updateProjectionMatrix();
-  if (on) { fly = null; orbiting = false; drvYaw = null; lookYaw = lookPitch = 0; $('ck-exit').textContent = t('viewOut'); $('ck-hint').textContent = t('ckHint'); $('ck-nextl').textContent = t('nextStop'); }
+  if (on) { setFollowFree(false); fly = null; orbiting = false; drvYaw = null; lookYaw = lookPitch = 0; $('ck-exit').textContent = t('viewOut'); $('ck-hint').textContent = t('ckHint'); $('ck-nextl').textContent = t('nextStop'); }
   else { followSide = null; looking = false; }
 }
 function setFollowView(v) { if (!follow) return; followView = v; if (v !== 'driver') applyCockpit(false); }
@@ -2658,9 +2660,23 @@ controls.zoomToCursor = true; // wheel and trackpad pinch zoom towards the point
 }
 let pendingFollowVeh = HASH.f || null;
 // while following, a rotate or zoom by the viewer becomes the new camera offset around the bus
-controls.addEventListener('start', () => { if (follow && !(fly && fly.follow)) orbiting = true; });
+// Following does not pin the view. Rotating or zooming re-frames the vehicle; dragging the map away lets go of it: the
+// vehicle stays selected and its panel stays open, the camera is the user's, and the panel's target button flies back.
+let followFree = false, dragRef = null;
+const setFollowFree = (v) => { followFree = v; document.body.classList.toggle('follow-free', v); };
+const followSlot = () => busSlots.slice(0, busMesh.count).find((b) => b.r.id === follow);
+function recentreFollow() {
+  const sl = followSlot(); if (!sl) return; const s = sl.s; setFollowFree(false); orbiting = false; followPrev = null; followSide = null; followYaw = s.yaw; followStartT = performance.now();
+  const toT = busLocal(s.x, s.y, s.yaw, followAim.f, 0, followAim.up), far = controls.target.distanceTo(toT);
+  fly = { t0: performance.now(), fromT: controls.target.clone(), toT, fromP: camera.position.clone(), toP: busLocal(s.x, s.y, s.yaw, followCam.f, followCam.r, followCam.up), follow: true, dur: Math.max(900, Math.min(2600, 700 + far * 0.9)), arc: Math.min(380, far * 0.28) };
+}
+controls.addEventListener('start', () => { if (follow && !(fly && fly.follow)) { orbiting = true; const sl = followSlot(); dragRef = sl && !cockpitOn ? [controls.target.x - sl.s.x, controls.target.z + sl.s.y, camera.position.clone().sub(controls.target)] : null; } });
 controls.addEventListener('end', () => {
   if (!follow || !orbiting) return; orbiting = false;
+  if (followFree) return;
+  if (dragRef && !(fly && fly.follow)) { const sl = followSlot(); if (sl) { // a pan moves the point looked at and leaves the camera's offset from it alone; rotating and zooming do the opposite
+    const moved = Math.hypot(controls.target.x - sl.s.x - dragRef[0], controls.target.z + sl.s.y - dragRef[1]), reframed = camera.position.clone().sub(controls.target).distanceTo(dragRef[2]);
+    if (moved > Math.max(2, dragRef[2].length() * 0.03) && reframed < dragRef[2].length() * 0.02 + 0.2) { setFollowFree(true); return; } } }
   if ((fly && fly.follow) || performance.now() - followStartT < 400) return; // the click that started the follow, or input during the fly-in, never sets the framing
   const sl = busSlots.slice(0, busMesh.count).find((b) => b.r.id === follow); if (!sl) return;
   const yaw = followYaw ?? sl.s.yaw, dx = Math.cos(yaw), dy = Math.sin(yaw);
@@ -2683,6 +2699,7 @@ function followTick() {
   followSide = followSide == null ? side : followSide + (side - followSide) * (1 - Math.exp(-frameDt * 3.5));
   const wantP = busLocal(x, y, followYaw, followCam.f, followSide, followCam.up), wantT = busLocal(x, y, followYaw, followAim.f, 0, followAim.up);
   if (fly && fly.follow) { fly.toP.copy(wantP); fly.toT.copy(wantT); }
+  else if (followFree) followPrev = null; // the user moved the map away: the view stays where they put it
   else if (orbiting) { const pos = new THREE.Vector3(x, 0, -y); if (followPrev) { const dv = pos.clone().sub(followPrev); camera.position.add(dv); controls.target.add(dv); } followPrev = pos; }
   else { camera.position.copy(wantP); controls.target.copy(wantT); followPrev = new THREE.Vector3(x, 0, -y); } // fixed distance; only the turn is smoothed
   if (frame % 20 === 0 && !$('info').hidden && !panelFn) { $('info').innerHTML = busInfo(sl.r, sl.s); }

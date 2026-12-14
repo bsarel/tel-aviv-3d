@@ -121,6 +121,9 @@ body.driver #info, body.driver #hint, body.driver #mapbtns, body.driver #panel, 
    a selection opens as a short sheet at the bottom with its own close button, and nothing covers anything else. */
 #info-x { align-self: flex-end; position: sticky; top: 0; margin: -4px -6px -26px 0; width: 30px; height: 30px; flex: none; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--line) 80%, transparent); color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; z-index: 1; }
 [dir="rtl"] #info-x { margin: -4px 0 -26px -6px; }
+#info-c { display: none; align-self: flex-end; position: sticky; top: 0; margin: -4px 0 -26px 0; margin-inline-end: 30px; width: 30px; height: 30px; flex: none; padding: 5px; border: 0; border-radius: 50%; background: #2f7fd0; color: #fff; cursor: pointer; z-index: 1; box-shadow: 0 0 0 3px color-mix(in srgb, #2f7fd0 30%, transparent); }
+#info-c svg { display: block; width: 20px; height: 20px; pointer-events: none; }
+body.follow-free #info-c { display: block; }
 #info .t { padding-inline-end: 34px; }
 .toast { cursor: pointer; }
 @media (max-width: 760px) {
