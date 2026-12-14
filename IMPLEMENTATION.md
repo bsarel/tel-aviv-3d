@@ -23,6 +23,8 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | Rubber-band correction instead of jumps | done | offset decays over a few seconds |
 | Fade/scale in and out at trip start and end | done | |
 | Light rail (Tevel) on the rails, ghosted underground | done | Red Line trains from the SIRI feed; translucent in the tunnel section |
+| Light-rail model | done | five-section low-floor tram, 33 m: each section is its own piece placed along the track, so the train bends through curves; tapered cab, glazing band, doors, bellows, roof equipment, pantograph; the saloon is lit through the glazing at night |
+| A bus never reverses | done | when its place on the road falls behind it (queue ahead, late correction) it waits where it stands; in a conflict the bus that gives way stays at its previous pose; a bus that waited drives faster to catch up instead of leaping |
 | Headlights and tail lights at night | done | glow sprites, shown at dusk and night |
 | LED sign alternates Hebrew and English | done | every 4.5 s |
 
@@ -59,7 +61,9 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | Task | Status | Notes |
 | --- | --- | --- |
 | Real sun position and a "now" mode | done | "now" is the default |
-| Live weather from Open-Meteo (rain, clouds) | done | |
+| Live weather from Open-Meteo (rain, clouds) | done | rain is streaks fixed in the world and wrapped around the camera in the shader, slanted by the live wind; it no longer follows the view |
+| Night | done | every lit window is a room (back wall, ceiling, lamp, furniture, drawn curtains, a few televisions; offices cool and by floor; stair landings); fewer rooms lit late at night; a pool of light under every street lamp |
+| Sea | done | turquoise shallows to deep blue by distance from the shore (10 m grid measured at load), slow swell, surf at the waterline |
 | Bus speed by street (session average from live movement) | done | built from bus movement during the visit; Open Bus speed aggregation is too coarse (~14 km cells) |
 | Neighbourhood labels when zoomed out | done | |
 
@@ -84,6 +88,7 @@ Working plan for the improvements listed in the product plan. Each task has a st
 | More landmarks (about 45 buildings in all) | done | an eighth facade variant (concrete grid); chimney, lighthouse, bell tower, minaret, spire and fountain as extra geometry |
 | Sea drawn over the coarse municipal bathing zones; triangles outside an area's outline dropped; scanline sea underlay | done | fixed a sand-coloured wedge over the water off the port |
 | Marina and Jaffa Port boats, beach parasols and lifeguard towers, lake boats, the Luna Park wheel | done | placed by rule on real areas (marina basin, sea behind the Jaffa breakwater, named OSM beaches); not individual real objects |
+| Bloomfield Stadium | done | the surveyed solid block is not drawn; in its place an open bowl on the real outline: two tiers of seats round the real pitch rectangle, box level between them, white cladding, one continuous roof ring open above the pitch, marked pitch and goals. Seat colours and roof heights are estimates |
 | Tiled hip roofs | done | 318 buildings tagged in OSM (`roofs.json`) plus small pre-1931 houses; near-rectangular footprints only |
 | Domes, elevated interchanges, Rabin and Habima squares, HaTachana, boulevard kiosks | todo | next candidates |
 
@@ -105,13 +110,15 @@ Facades are drawn in code from what photographs show; no imagery or third-party 
 | Parked cars | removed | tried and taken out: the models did not look real enough to help |
 | Bus model | done | liveries at 128 px per metre: doors on the right side only, glazing with pillars and vents, wheel arches, lamps, grille, number plate; wheels, bumpers, mirrors and the roof air-conditioning pod as shared geometry |
 | Nothing stands where it cannot | done | footprints on the carriageway (250) and the survey's own bus-shelter boxes (200) are not drawn; a tree whose trunk is in a building or whose crown cannot fit beside a wall is dropped or drawn smaller; shelters, signals, lamp posts, benches and bike docks must stand on open pavement, clear of buildings of any height, roads, trees and each other |
-| Still plain | todo | lit windows at night, the light-rail model, people, moving cars, real balcony geometry |
+| No-go ground | done | no tree, lamp post, signal, shelter or bench in water, on a sports pitch or on the rails (1,482 trees dropped); no unnamed building in a pond, fountain or pool, no hut on a pitch, no floodlight mast drawn as a pillar (550 footprints); beach parasols on sand only; the Ayalon is a concrete channel, not a blue river |
+| Still plain | todo | people, moving cars, real balcony geometry |
 
 ### Static scene audit
 
 `window.__city.sceneAudit()` counts every shelter, signal, lamp post, bench, tree and building that stands somewhere
-impossible (inside a building, on the asphalt, inside a shelter, on top of another). Last run: zero in all twelve
-checks, over 2,272 shelters, 1,450 signals, 51,451 lamp posts and 770 benches.
+impossible (inside a building, on the asphalt, inside a shelter, on top of another, in water, on a pitch, on the rails).
+Last run: zero in 25 of 26 checks, over 2,267 shelters, 1,317 signals, 51,355 lamp posts and 770 benches. The one
+non-zero check lists 4 low buildings over a track; the one looked at is a station.
 
 ## Photographic view
 
@@ -146,8 +153,9 @@ A vehicle is drawn only in a pose that passes every rule below; otherwise it kee
 
 `window.__city.replay(url, startMin)` loads a recorded SIRI snapshot through the same ingest code as the live feed, and
 `window.__city.audit(seconds, every)` simulates traffic and tests every drawn vehicle on every sampled frame.
-Last run: three start times, every frame, about 3.66 million bus-frames, zero in every column
-(off asphalt, in building, trunk, crown, bus on bus, bus on train, train in building).
+It also counts every bus that moved against its own heading (`reversed`) or leapt more than 25 m in a frame (`jumped`).
+Last run: every frame, about 1.53 million bus-frames, zero in every column (off asphalt, in building, trunk, crown,
+bus on bus, bus on train, train in building, reversed), and 8 leaps.
 Record a snapshot with the Open Bus `siri_vehicle_locations` query into `.audit/fixture.json` (not committed).
 
 ## Not possible with available data (for now)
