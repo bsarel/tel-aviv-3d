@@ -32,6 +32,8 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
 - **Speed map.** Colours streets by the average bus speed measured during your visit.
 - **Time and weather.** The sun follows the real time of day ("now"), or pick day, dusk or night. Live weather from Open-Meteo, including rain.
 - **Hebrew and English.** The whole interface switches language and direction (RTL/LTR).
+- **Street level.** Close to the street the city gains detail built only around the viewer: textured asphalt and pavers, kerbs, windows and balconies with real depth, full trees, lamp posts and traffic lights. Phones get a lighter version and the resolution adapts to the frame rate.
+- **Photographic view (`P`).** Real aerial imagery replaces the drawn ground, sea, beaches and parks, and is also laid on the roofs of the 3D buildings, so from above the city reads as a photograph with depth. Below about 400 m from the street the imagery (0.3 to 0.5 m per pixel) fades into the drawn ground, which stays sharp. Off until asked for: each first switch-on in a visit uses one session of a monthly quota.
 - **Map tools.** Face north, my location with the nearest stops, a share link that keeps the view, a screenshot, a guided tour and keyboard shortcuts (`?`).
 
 ## Data sources and licences
@@ -41,6 +43,7 @@ A browser map of all of Tel Aviv-Yafo in 3D, with live buses.
 - Live bus positions and line names: Ministry of Transport SIRI and GTFS, served by the [Open Bus Stride API](https://open-bus-stride-api.hasadna.org.il/docs) of [The Public Knowledge Workshop](https://www.hasadna.org.il/).
 - Lines, stops and route shapes: the Ministry of Transport [GTFS feed](https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip).
 - Weather: [Open-Meteo](https://open-meteo.com/).
+- Aerial imagery in the photographic view: Google Photorealistic 3D Tiles, served through [Cesium ion](https://cesium.com/platform/cesium-ion/) and drawn with [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS). For Israel this tile set holds satellite imagery on terrain and no 3D building mesh, so the buildings stay the ones drawn here. The page carries a public Cesium ion token restricted to this site's address.
 - Rendering: [three.js](https://threejs.org/).
 
 Operator colours are approximations. No company logos are used.

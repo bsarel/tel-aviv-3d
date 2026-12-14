@@ -89,6 +89,45 @@ Working plan for the improvements listed in the product plan. Each task has a st
 
 Facades are drawn in code from what photographs show; no imagery or third-party 3D model is copied.
 
+## Street-level realism
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Code split | done | `index.html` (markup), `style.css`, `app.js` (the city), `near.js` (detail built only around the viewer) |
+| Sky, light and tone | done | gradient sky dome with the sun's disc and glow, stars at night; ACES filmic tone mapping; warmer, stronger sun against a cooler sky fill; the shadow map tightens to 140 m when close |
+| Ground surfaces | done | world-space shader detail per surface: asphalt aggregate, patches and sealed cracks, interlocking pavers, slabs, grass, sand, gravel, worn road paint; anti-aliased by screen footprint |
+| Kerbs | done | a kerb-stone strip and a dark kerb face along ordinary streets; a crossing street's asphalt covers them at junctions |
+| Facade depth | done | parallax in the facade shader: glass set 22 cm in with jambs, sill and lintel; balconies with a back wall 1.1 to 1.25 m in, ceiling and side walls; shop windows 45 cm in; open ground floors on columns with a back wall, soffit and paving |
+| Facade detail | done | aluminium frames and sash mullions, curtains behind some panes, slab joints, bay-to-bay plaster tone, rain streaks, muted shop fascias with a lettering block, awnings |
+| Trees near the viewer | done | within 150 m (75 m on phones) the low stand-in is swapped for a full tree: noise-shaped crown masses inside the same radius, trunk with root flare and limbs, palms with arched fronds, leaf mottling, light sway |
+| Street furniture | done | lamp posts with arm and head within 260 m; three-lens signal heads with visors and a pedestrian head, moved off the asphalt; a slimmer glass bus shelter with bench and advert panel |
+| Phones | done | lighter shadow map and near radius on small or touch screens; the drawing resolution steps down when frames run slow and back up when there is room |
+| Parked cars | removed | tried and taken out: the models did not look real enough to help |
+| Bus model | done | liveries at 128 px per metre: doors on the right side only, glazing with pillars and vents, wheel arches, lamps, grille, number plate; wheels, bumpers, mirrors and the roof air-conditioning pod as shared geometry |
+| Nothing stands where it cannot | done | footprints on the carriageway (250) and the survey's own bus-shelter boxes (200) are not drawn; a tree whose trunk is in a building or whose crown cannot fit beside a wall is dropped or drawn smaller; shelters, signals, lamp posts, benches and bike docks must stand on open pavement, clear of buildings of any height, roads, trees and each other |
+| Still plain | todo | lit windows at night, the light-rail model, people, moving cars, real balcony geometry |
+
+### Static scene audit
+
+`window.__city.sceneAudit()` counts every shelter, signal, lamp post, bench, tree and building that stands somewhere
+impossible (inside a building, on the asphalt, inside a shelter, on top of another). Last run: zero in all twelve
+checks, over 2,272 shelters, 1,450 signals, 51,451 lamp posts and 770 benches.
+
+## Photographic view
+
+| Task | Status | Notes |
+| --- | --- | --- |
+| Load Google Photorealistic 3D Tiles through Cesium ion, only on request | done | `3d-tiles-renderer` 0.3.46 (the last line that supports three r160), imported dynamically; one quota session per first switch-on in a visit |
+| Lay the tiles exactly on the map | done | rigid east-north-up frame at the map origin plus a least-squares cubic correction in the vertex shader (the map is equirectangular); fit error under 0.01 mm over the city; checked against the building footprints from straight above |
+| Use the tiles as ground | done | for Israel the set has satellite imagery on terrain and no 3D mesh (measured: flat height profile across a street, leaf tiles at 4 m geometric error), so tiles are flattened to the map plane and painted in ground order under the drawn city |
+| Photograph on the roofs | done | the tiles are rendered straight down into a 4096 px texture around the view (2048 px on phones) and the building shader samples it on roof faces |
+| Fade to the drawn ground near the street | done | full photograph beyond 760 m camera distance, none below 380 m; nothing is fetched while none is shown |
+| Time of day | done | night darkens and cools the imagery, a low sun warms it |
+| Attribution, loading and failure notes | done | Google logo and data credits from the tiles, Cesium ion link; the view switches itself off if the tile set does not arrive in 20 s |
+| Vehicles | unchanged | vehicles keep the positions and rules below in both views |
+
+Not possible with this source: photographed 3D buildings and street-level detail. Google publishes no 3D mesh for Israel.
+
 ## Where a vehicle may be drawn
 
 A vehicle is drawn only in a pose that passes every rule below; otherwise it keeps its last valid pose, or is not drawn.
