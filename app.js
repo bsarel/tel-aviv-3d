@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createNear } from './near.js';
+import { createNear } from './near.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -67,6 +67,7 @@ const DICT = {
     gLines: 'Lines', gStops: 'Stops', gAddr: 'Addresses', gStreets: 'Streets', gPlaces: 'Places', quick: 'Jump to', noRes: 'No results',
     dirTo: 'to {d}', liveOnLine: 'Buses on the line now', noneOnLine: 'No buses of this line on the map right now', bunched: 'bunched', follow: 'Follow', close: 'Close', stopsCount: '{n} stops in the city', routeNote: 'Route from the MOT timetable (GTFS).',
     photo: 'Photographic view (P)', photoLoad: 'Loading aerial imagery…', photoFail: 'Aerial imagery is not available right now', photoNear: 'Zoom out to see the aerial imagery', north: 'Face north (N)', locate: 'My location', share: 'Copy link to this view', shot: 'Save image', tour: 'Guided tour', helpT: 'Keyboard shortcuts (?)', copied: 'Link copied', outside: 'Your location is outside the map', geoFail: "Couldn't get your location", nearest: 'Nearest stops', walk: '{m} min walk', youHere: 'Your location',
+    touchTitle: 'Gestures', touchKeys: [['One finger', 'Move the map'], ['Pinch', 'Zoom'], ['Twist', 'Turn the map'], ['Two fingers up or down', 'Tilt'], ['Double tap', 'Zoom in'], ['Two-finger tap', 'Zoom out'], ['Tap a bus', 'Follow it']],
     helpTitle: 'Keyboard shortcuts', keys: [['/', 'Search'], ['Esc', 'Close / stop following'], ['F', 'Follow the bus nearest the centre'], ['V', "Driver's view while following"], ['P', 'Photographic view: real aerial imagery'], ['[  ]', 'Previous / next bus on the same line'], ['N', 'Face north'], ['1 2 3 4', 'Now · day · dusk · night'], ['L', 'עברית / English'], ['?', 'This help']],
     viewDriver: "Driver's view (V)", viewOut: 'Back to outside view (V)', nextStop: 'Next stop', ckHint: 'Drag to look around', lineView: 'Show the whole line', tourOn: 'Tour running · press any key or drag to stop', wx: { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 51: 'Drizzle', 61: 'Rain', 71: 'Snow', 80: 'Showers', 95: 'Thunderstorm' }, wind: 'wind {v} km/h',
   },
@@ -92,6 +93,7 @@ const DICT = {
     gLines: 'קווים', gStops: 'תחנות', gAddr: 'כתובות', gStreets: 'רחובות', gPlaces: 'מקומות', quick: 'קפיצה אל', noRes: 'אין תוצאות',
     dirTo: 'אל {d}', liveOnLine: 'אוטובוסים בקו עכשיו', noneOnLine: 'אין כרגע אוטובוסים של הקו על המפה', bunched: 'צפוף', follow: 'מעקב', close: 'סגירה', stopsCount: '{n} תחנות בעיר', routeNote: 'המסלול מלוח הזמנים של משרד התחבורה (GTFS).',
     photo: 'תצוגה מצולמת (P)', photoLoad: 'טוען תצלום אוויר…', photoFail: 'תצלום האוויר לא זמין כרגע', photoNear: 'התרחקו כדי לראות את תצלום האוויר', north: 'פנה צפונה (N)', locate: 'המיקום שלי', share: 'העתקת קישור למבט הזה', shot: 'שמירת תמונה', tour: 'סיור מודרך', helpT: 'קיצורי מקלדת (?)', copied: 'הקישור הועתק', outside: 'המיקום שלך מחוץ למפה', geoFail: 'לא הצלחנו לקבל את המיקום', nearest: 'התחנות הקרובות', walk: '{m} דק\' הליכה', youHere: 'המיקום שלך',
+    touchTitle: 'מחוות', touchKeys: [['אצבע אחת', 'הזזת המפה'], ['צביטה', 'זום'], ['סיבוב שתי אצבעות', 'סיבוב המפה'], ['שתי אצבעות למעלה או למטה', 'הטיה'], ['הקשה כפולה', 'זום פנימה'], ['הקשה בשתי אצבעות', 'זום החוצה'], ['הקשה על אוטובוס', 'מעקב אחריו']],
     helpTitle: 'קיצורי מקלדת', keys: [['/', 'חיפוש'], ['Esc', 'סגירה / הפסקת מעקב'], ['F', 'מעקב אחרי האוטובוס הקרוב למרכז'], ['V', 'מבט נהג בזמן מעקב'], ['P', 'תצוגה מצולמת: תצלום אוויר אמיתי'], ['[  ]', 'האוטובוס הקודם / הבא באותו קו'], ['N', 'פנה צפונה'], ['1 2 3 4', 'עכשיו · יום · דמדומים · לילה'], ['L', 'עברית / English'], ['?', 'העזרה הזאת']],
     viewDriver: 'מבט נהג (V)', viewOut: 'חזרה למבט מבחוץ (V)', nextStop: 'התחנה הבאה', ckHint: 'גרירה כדי להביט לצדדים', lineView: 'הצגת הקו כולו', tourOn: 'סיור פעיל · כל מקש או גרירה עוצרים', wx: { 0: 'בהיר', 1: 'בהיר ברובו', 2: 'מעונן חלקית', 3: 'מעונן', 45: 'ערפל', 51: 'טפטוף', 61: 'גשם', 71: 'שלג', 80: 'ממטרים', 95: 'סופת רעמים' }, wind: 'רוח {v} קמ"ש',
   },
@@ -2172,7 +2174,16 @@ $('t-gen').addEventListener('change', (e) => (showGen = e.target.checked));
 $('t-buses').addEventListener('change', (e) => { busMesh.visible = busGroup.visible = e.target.checked; });
 $('t-labels').addEventListener('change', (e) => (showLabels = e.target.checked));
 $('t-pois').addEventListener('change', (e) => (poiMesh.visible = e.target.checked));
-$('collapse').addEventListener('click', () => { const m = $('panel').classList.toggle('min'); $('collapse').textContent = m ? '+' : '–'; $('collapse').setAttribute('aria-label', m ? 'Expand panel' : 'Collapse panel'); });
+const setPanelMin = (m) => { $('panel').classList.toggle('min', m); $('collapse').textContent = m ? '+' : '–'; $('collapse').setAttribute('aria-label', m ? 'Expand panel' : 'Collapse panel'); };
+$('collapse').addEventListener('click', () => setPanelMin(!$('panel').classList.contains('min')));
+// phones: the panel starts as a menu button; a selection folds it away again and brings its own close button
+const PHONE = matchMedia('(max-width: 760px)'); if (PHONE.matches) setPanelMin(true);
+new MutationObserver(() => { const el = $('info'), on = !el.hidden; document.body.classList.toggle('has-info', on);
+  if (on && !$('info-x')) { const b = document.createElement('button'); b.id = 'info-x'; b.type = 'button'; b.textContent = '✕'; b.setAttribute('aria-label', isEn() ? 'Close' : 'סגירה'); el.prepend(b); }
+  if (on && PHONE.matches) setPanelMin(true); }).observe($('info'), { childList: true, attributes: true, attributeFilter: ['hidden'] });
+$('info').addEventListener('click', (e) => { if (e.target.id === 'info-x') { e.stopPropagation(); stopFollow(); show(''); } });
+$('bus-toast').addEventListener('click', (e) => { if (e.target.closest('button')) return; $('bus-toast').hidden = true; toastDone = true; toastDoneAt = 0; }); // a tap puts the status pill away
+renderer.domElement.addEventListener('pointerdown', () => { if (PHONE.matches && !$('panel').classList.contains('min')) setPanelMin(true); }); // touching the map closes the open menu
 let fly = null;
 function flyTo(x, y, dist = 650, opts = {}) { // smooth camera move to a point on the ground, keeping the viewing angle
   const to = new THREE.Vector3(x, 0, -y), off = camera.position.clone().sub(controls.target);
@@ -2613,7 +2624,7 @@ $('b-locate').addEventListener('click', () => {
 });
 $('b-share').addEventListener('click', () => { writeHash(); (navigator.clipboard ? navigator.clipboard.writeText(location.href) : Promise.reject()).then(() => notify(t('copied'))).catch(() => notify(location.href, 5000)); });
 $('b-shot').addEventListener('click', () => { renderer.render(scene, camera); renderer.domElement.toBlob((b) => { if (!b) return; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'tel-aviv-3d.png'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }); });
-function renderHelp() { $('help').innerHTML = `<h2>${t('helpTitle')}</h2><dl>${t('keys').map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`; }
+function renderHelp() { const touch = matchMedia('(pointer: coarse)').matches; $('help').innerHTML = `<h2>${t(touch ? 'touchTitle' : 'helpTitle')}</h2><dl>${t(touch ? 'touchKeys' : 'keys').map(([k, d]) => `<dt>${esc(k)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`; }
 $('b-help').addEventListener('click', () => { $('help').hidden = !$('help').hidden; });
 $('help').addEventListener('click', () => { $('help').hidden = true; });
 renderer.domElement.addEventListener('pointerdown', () => { $('help').hidden = true; });
@@ -2640,7 +2651,7 @@ addEventListener('keydown', (e) => {
 function applyLang() {
   document.documentElement.lang = LANG; document.documentElement.dir = LANG === 'he' ? 'rtl' : 'ltr';
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
-  $('q').placeholder = t('searchPh'); $('lang').textContent = isEn() ? 'עב' : 'EN'; document.title = t('title');
+  $('q').placeholder = matchMedia('(pointer: coarse)').matches ? t('searchPh').replace(/\s*\(\s*\/\s*\)\s*/, '') : t('searchPh'); /* no keyboard hint where there is no keyboard */ $('lang').textContent = isEn() ? 'עב' : 'EN'; document.title = t('title');
   for (const [id, k] of [['b-photo', 'photo'], ['b-north', 'north'], ['b-locate', 'locate'], ['b-share', 'share'], ['b-shot', 'shot'], ['b-tour', 'tour'], ['b-help', 'helpT']]) { $(id).title = t(k); $(id).setAttribute('aria-label', t(k)); }
   renderStats(); renderWeather(); renderHoodText(); renderHelp();
   if (liveOk || liveErr) setStatus(liveOk, liveErr); else $('bus-note').textContent = t(liveStage);
