@@ -24,11 +24,14 @@ const metrics = {
   'Skipped or unfinished inputs': s => s.missed,
   'Time beyond 50 ms per frame (ms)': s => s.blockedMs,
   'Wait for next frame p95 (ms)': s => s.frameWaitMs.p95,
-  'Longest frame gap (ms)': s => s.worstGapMs,
+  'Longest gap before handoff (ms)': (_, { frames }) =>
+    Math.max(...frames.slice(1, -1).map((f, i) => f.ms - frames[i].ms)),
+  'Final gap to detailed frame (ms)': (_, { frames }) => frames.at(-1).ms - frames.at(-2).ms,
+  'Longest frame gap overall (ms)': s => s.worstGapMs,
   'Detailed map (s)': s => s.detailedMs / 1000,
 };
 const rows = Object.entries(metrics).map(([name, value]) => {
-  const [a,b] = [before, after].map(group => median(group.map(r => value(r.stats))));
+  const [a,b] = [before, after].map(group => median(group.map(r => value(r.stats, r.trace))));
   return { name, before: +a.toFixed(2), after: +b.toFixed(2), change: a ? ((b / a - 1)*100).toFixed(1) + '%' : '—' };
 });
 console.table(rows);
