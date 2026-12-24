@@ -1,5 +1,4 @@
 // The night: opening hours of the trades, the saloon lights of the buses, small bright lamp heads, wide soft pools.
-import * as THREE from 'three';
 const h = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 // ---- when the trades are open (typical hours; the register does not give them)
 const HOURS = { bar: [17, 27], cafe: [7, 24], food: [10, 24.5], market: [7, 23], hair: [9, 19.5], shop: [9.5, 20.5] };

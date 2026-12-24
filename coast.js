@@ -136,7 +136,7 @@ export function calmWater(mat, seaU, lowq) {
   mat.customProgramCacheKey = () => 'calm'; return mat;
 }
 
-export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH, world, Lit, grain, LAYER, surface, flatLayer, lowq, roadGap, inside, groundKind, pathGap }
+export async function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH, world, Lit, grain, LAYER, surface, flatLayer, lowq, roadGap, inside, groundKind, pathGap }
   const { world, Lit, lowq, grain, LAYER, surface, flatLayer } = ctx, C = ctx.D.coast, SH = ctx.SH, o3 = new THREE.Object3D(), chunks = [], counts = {};
   const col = (g, c) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); const k = c.isColor ? c : new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
   const box = (w, h, d, x, y, z, c, ry = 0, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rz) g.rotateZ(rz); if (ry) g.rotateY(ry); g.translate(x, y, z); return col(g, c); };
@@ -168,6 +168,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
     mat.customProgramCacheKey = () => 'coastwet'; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.kind = 'area'; m.userData.noPhoto = true; flatLayer(m, 0.031); world.add(m); }
 
   const line = (p, step) => { const o = []; let c = 0; for (let i = 0; i + 1 < p.length; i++) { const [a, b] = p[i], [d, e] = p[i + 1], L = Math.hypot(d - a, e - b); while (c < L) { o.push([a + (d - a) * c / L, b + (e - b) * c / L]); c += step; } c -= L; } o.push(p[p.length - 1]); return o; };
+  await ctx.yieldBatch();
   // ---- breakwaters: a rough body from the measured outline, and single stones over it near the viewer
   const V = new DataView(ctx.D.coastb), nR = V.getUint32(0, true), nC = V.getUint32(4, true), nP = V.getUint32(8, true); let off = 12;
   const stones = [], sc = []; for (let i = 0; i < nR; i++, off += 7) { const x = V.getUint16(off, true) / 10 - 5800, y = V.getUint16(off + 2, true) / 4 - 7700, s = V.getUint8(off + 4) / 100, l = V.getUint8(off + 5), h = V.getUint8(off + 6) / 80; if (ctx.inside(x, y)) continue;
@@ -187,6 +188,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setIndex(idx); sink(g, undefined); g.computeVertexNormals();
     const m = new THREE.Mesh(g, grain(new Lit({ vertexColors: true, side: THREE.DoubleSide }), LAYER.concrete, 2.4, 0.9)); m.castShadow = m.receiveShadow = true; m.userData.noPhoto = true; world.add(m); }
 
+  await ctx.yieldBatch();
   // ---- lifeguard stations: a boarded two-storey hut under a hipped roof, a glazed look-out to the sea, an outside stair, flag and floodlights, a white rail round the yard, rescue boards on the sand
   { const L = [], cream = 0xe9ddb9, trim = 0xcdbf97, dark = 0x26343c, white = 0xf0f0ec;
     C.guard.forEach(([x, y, a, w, d, south], n) => { w = Math.min(8, Math.max(5, w * 0.82)); d = Math.min(7.5, Math.max(4.6, d * 0.82)); const g = [], X = d / 2, Z = w / 2, roof = south ? 0x2f9c92 : n % 3 === 1 ? 0x6b6a5d : 0x4c3d33;
@@ -210,6 +212,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
     many(g, paint, C.shade.filter((q) => !q[2]).map(([x, y], i) => [x, y, 0, 0.3, 1]), 1400);
     const h = mergeGeometries([...six(4.4, 2.6, 1.6, [0xd9b53a, 0x3f73ad, 0xc4473c]), cyl(0.08, 0.1, 4.2, 0, 2.1, 0, 0xc9cccc), ...[0, 1, 2, 3, 4, 5].map((k) => cyl(0.05, 0.05, 2.6, Math.cos(k * 1.0472) * 4.2, 1.3, Math.sin(k * 1.0472) * 4.2, 0xc9cccc))]); h.name = 'canopies'; many(h, paint, C.shade.filter((q) => q[2]).map(([x, y], i) => [x, y, 0, i, 1]), 1400); }
 
+  await ctx.yieldBatch();
   // ---- parasols: each one is a white disc in the aerial of August 2022; close by, two loungers under each
   const para = []; for (let i = 0; i < nP; i++, off += 4) { const x = V.getUint16(off, true) / 10 - 5800, y = V.getUint16(off + 2, true) / 4 - 7700; if (ctx.inside(x, y) || ctx.roadGap(x, y) < 1.2 || ctx.groundKind(x, y) || (ctx.levels && level(x, y) > 0.1 - DROP)) continue; para.push([x, y, 0, rnd(i) * 6.28, 0.95 + rnd(i + .5) * 0.2]); }
   { const cn = new THREE.ConeGeometry(1.2, 0.5, lowq ? 6 : 8, 1, true); cn.translate(0, 2.18, 0); const v = new THREE.CylinderGeometry(1.2, 1.17, 0.16, lowq ? 6 : 8, 1, true); v.translate(0, 1.86, 0); const g = mergeGeometries([col(cn, 0xfafaf7), col(v, 0xf1f1ec), cyl(0.028, 0.028, 2.3, 0, 1.15, 0, 0xc9cccc, 4)]); g.name = 'parasols';
@@ -246,6 +249,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
       for (let k = 1; k < 4; k++) g.push(box(d, 0.24, 0.1, 0, H - 0.12, -w / 2 + w * k / 4, 0x3c342e)); for (const [px, pz] of big ? [[-2.6, 2.3], [2.6, 2.3], [-2.6, -2.2], [2.6, -2.2]] : [[-2, -1.8], [2, -1.8], [-2, 1.8], [2, 1.8]]) { const X = px + (big ? 1.6 : 0); { const u = X * Math.cos(a) + pz * Math.sin(a), v = X * Math.sin(a) - pz * Math.cos(a); if (ctx.roadGap(x + u, y + v) < 0.4) continue; } const f = level(x + X * Math.cos(a) + pz * Math.sin(a), y + X * Math.sin(a) - pz * Math.cos(a)); g.push(box(0.26, H - f, 0.36, X, (H + f) / 2, pz, 0x44484a)); }
       if (big) for (const z of [-3.4, 3.4]) g.push(box(2.6, 0.09, 0.5, 3.6, 0.45, z, 0x8a6f56), box(0.1, 0.45, 0.45, 2.7, 0.22, z, 0x44484a), box(0.1, 0.45, 0.45, 4.5, 0.22, z, 0x44484a)); G.push(place(mergeGeometries(g), x, y, a - Math.PI / 2)); const t = new THREE.PlaneGeometry(d, w); t.rotateX(-Math.PI / 2); const uv = t.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * d / 3, uv.getY(i) * w / 3); T.push(place(t, x, y, a - Math.PI / 2, H + 0.06)); }
     solid(G, 'sunroofs', true, 0); const m = new THREE.Mesh(mergeGeometries(T), new Lit({ map: slat, alphaTest: 0.4, side: THREE.DoubleSide })); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: slat, alphaTest: 0.4, side: THREE.DoubleSide }); world.add(m); counts.sunroofs = C.pav.length; }
+  await ctx.yieldBatch();
   // timber look-outs with a rail to the sea, white disc umbrellas in groups, grey pebble seats
   { const G = [], tops = [], sides = []; for (const { p } of C.deck) { const q = smooth([...p, p[0]]).slice(0, -1); let A = 0; q.forEach((a, i) => { const b = q[(i + 1) % q.length]; A += a[0] * b[1] - b[0] * a[1]; }); if (A < 0) q.reverse(); tops.push(q);
       const bad = q.some((a) => ctx.roadGap(a[0], a[1]) < 0.2); if (bad) { tops.pop(); continue; }
@@ -275,6 +279,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
   item('showers', [box(0.16, 2.3, 0.16, 0, 1.15, 0, 0x9ea5a7), ...[0, 1, 2, 3].map((k) => box(0.45, 0.05, 0.05, Math.cos(k * 1.571) * 0.22, 2.2, Math.sin(k * 1.571) * 0.22, 0x9ea5a7, k * 1.571)), cyl(1.5, 1.5, 0.06, 0, 0.03, 0, 0xc9c5ba, 16)], C.shower, 500);
   item('playgrounds', [...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => box(0.16, 3.0, 0.16, x, 1.5, z, 0x9a7347)), box(2.1, 0.12, 2.1, 0, 1.45, 0, 0xb08a5a), hip(2.7, 2.7, 3.0, 0.9, 0x3f7f8c), box(2.6, 0.06, 0.6, 2.2, 0.78, 0, 0xd8b23c, 0, -0.56), box(2.6, 0.25, 0.05, 2.2, 0.9, 0.3, 0xc9482f, 0, -0.56), box(2.6, 0.25, 0.05, 2.2, 0.9, -0.3, 0xc9482f, 0, -0.56), ...[-0.5, 0, 0.5].map((h) => box(0.06, 0.06, 1.2, -1.1, 0.85 + h, 0, 0x9a7347)), box(3.4, 0.1, 0.1, 0, 2.3, 4, 0x9a7347), ...[-1.7, 1.7].flatMap((x) => [box(0.1, 2.4, 0.1, x, 1.2, 3.6, 0x9a7347), box(0.1, 2.4, 0.1, x, 1.2, 4.4, 0x9a7347)]), ...[-0.7, 0.7].flatMap((x) => [box(0.5, 0.05, 0.25, x, 0.5, 4, 0x2c2c2c), box(0.02, 1.8, 0.02, x - .22, 1.4, 4, 0x777777), box(0.02, 1.8, 0.02, x + .22, 1.4, 4, 0x777777)])], C.play.filter((_, i) => i !== 1), 600);
 
+  await ctx.yieldBatch();
   // ---- boats: a berth is taken where the aerial shows a boat beside the pier
   { const hull = (L, W, H, c, deck) => { const n = 7, P = [], D3 = [], half = (t) => W / 2 * Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, t), 2.4)), 0.8) * (t < -0.7 ? 1 - (-0.7 - t) * 0.5 : 1); const at = (i, s, low) => { const t = -1 + 2 * i / n, w = half(t) * (low ? 0.62 : 1); return [t * L / 2 - (low && i === n ? L * 0.08 : 0), low ? -0.15 : H + Math.max(0, t) ** 2 * 0.28, s * w]; };
       for (let i = 0; i < n; i++) { for (const s of [-1, 1]) P.push(at(i, s, 1), at(i + 1, s, 1), at(i + 1, s, 0), at(i, s, 1), at(i + 1, s, 0), at(i, s, 0)); D3.push(at(i, -1, 0), at(i + 1, 1, 0), at(i + 1, -1, 0), at(i, -1, 0), at(i, 1, 0), at(i + 1, 1, 0)); } P.push(at(0, -1, 1), at(0, 1, 1), at(0, 1, 0), at(0, -1, 1), at(0, 1, 0), at(0, -1, 0)); return [tris(P, c), tris(D3.map((q) => [q[0], q[1] - 0.12, q[2]]), deck)]; };
@@ -322,6 +327,7 @@ export function buildCoast(ctx) { const tB = performance.now(); // { D, prep, SH
     solid(G, 'landmarks'); buildShore.reefs = C.andro.map((f) => pairs(f)).filter((p) => p[0][1] > -3900); counts.shore = buildShore({ world, Lit, grain, LAYER, lowq, flat, surface, inside: ctx.inside, roadGap: ctx.roadGap, groundKind: ctx.groundKind, pathGap: ctx.pathGap, many, paint }); counts.oldJaffa = buildOldJaffa({ world, Lit, grain, LAYER, lowq, list: ctx.list, open: (x, y) => ctx.roadGap(x, y) > 0.3 }); }
   function plankFlat() { return plankMat(1.24, 0xc2b09c); }
 
+  await ctx.yieldBatch();
   // ---- the park where the Dolphinarium stood (opened December 2023): outlines from OpenStreetMap; shades, seats and planting laid out as the reports count them
   { const G = [], S = (P, y, mat) => flat([P], y, mat, false), dol = [[-2961.2, -2210.8], [-2915.3, -2187.6], [-2923.9, -2170.7], [-2969.8, -2193.9]];
     S([[-3007.4, -2141.1], [-3002.9, -2151.2], [-2998.1, -2149.6], [-2989.8, -2170.6], [-2972.3, -2181.2], [-2945.9, -2170.1], [-2944.2, -2160.7], [-2933.2, -2150.4], [-2928.9, -2147], [-2923.5, -2138.5], [-2927.6, -2128.6], [-2925.9, -2116], [-2939.2, -2113.1], [-2950.9, -2112.5], [-2959.3, -2114], [-2964.7, -2115.9], [-2996.9, -2132.2]], 0.0865, surface(new Lit({ color: 0xe3d5b0, side: THREE.DoubleSide }), 5));

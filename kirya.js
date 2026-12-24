@@ -2,7 +2,7 @@
 // from photographs and the municipal aerial. Three steps, called by app.js: shapeKirya changes the volumes of the
 // buildings here before the city is raised, plantKirya replaces survey trees where the ground has been rebuilt since,
 // createKirya adds everything that is not an extrusion. Sources and measurements: README.md, "Landmark and Sarona".
-import { lampHalo } from './night.js?v=5';
+import { lampHalo } from './night.js?v=6';
 import * as THREE from 'three';
 import { Bag, COL, rnd, bench, lounger, picnic, lamp, bin, bollard, hoop, stakes, tuft, shrub, hedge, planter, sail } from './kirya_kit.js?v=8';
 import { A as LA, TREES, CLEAR, SARONA, HOUSES } from './kirya_data.js?v=8';
@@ -35,7 +35,7 @@ export function plantKirya(tiles, getTile) { // ground rebuilt after the tree su
 }
 
 const hit = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [a, b] = r[i], [d, e] = r[j]; if ((b > y) !== (e > y) && x < ((d - a) * (y - b)) / (e - b) + a) c = !c; } return c; };
-export function createKirya(ctx) { // { world, Lit, grain, LAYER, surface, flatLayer, lowq, glow }
+export async function createKirya(ctx) { // { world, Lit, grain, LAYER, surface, flatLayer, lowq, glow }
   const meshes = [], root = ctx.world, world = { add: (m) => { meshes.push(m); root.add(m); } }; ctx = { ...ctx, world };
   const { Lit, lowq } = ctx, D = THREE.DoubleSide, lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace), P = (o) => (lowq ? {} : o);
   const M = {
@@ -58,6 +58,7 @@ export function createKirya(ctx) { // { world, Lit, grain, LAYER, surface, flatL
   const zones = [], put = (bag, mat, o = {}) => { if (o.cells) { const C = new Map(); for (let i = 0; i < bag.p.length; i += 9) { const k = Math.floor(bag.p[i] / o.cells) + '_' + Math.floor(bag.p[i + 2] / o.cells); let q = C.get(k); if (!q) C.set(k, (q = new Bag())); for (let j = 0; j < 9; j++) { q.p.push(bag.p[i + j]); q.c.push(bag.c[i + j]); } } for (const q of C.values()) put(q, mat, { ...o, cells: 0 }); return null; } const m = bag.mesh(mat, o.cast ?? true); if (m) { if (o.photo !== false) m.userData.noPhoto = false; world.add(m); if (o.near) { m.geometry.boundingSphere || m.geometry.computeBoundingSphere(); const c = m.geometry.boundingSphere; zones.push({ m, x: c.center.x, y: -c.center.z, r: c.radius, d: o.near }); m.visible = false; } } return m; };
   const lampsAt = [];
 
+  await ctx.yieldBatch();
   // ================= Landmark tower A
   {
     const S = new Bag(), GT = new Bag(), I = new Bag(), dk = new Bag(), pn = new Bag(), sh = new Bag(), pl = new Bag(), W = 0xe8eaeb, hw = FA.hw, hl = FA.hl;
@@ -108,6 +109,7 @@ export function createKirya(ctx) { // { world, Lit, grain, LAYER, surface, flatL
       const sm = new Lit({ map: tx, transparent: true, alphaTest: .3, emissive: 0xffd050, emissiveMap: tx, emissiveIntensity: .05 }); M.gym = sm; for (const [q0, n] of [[P3(hl + .3, 0, 9.2), FA.S], [P3((AT + hl) / 2, -hw - .3, 9.2), [-FA.E[0], -FA.E[1]]]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), sm); m.position.set(q0[0], q0[2], -q0[1]); m.rotation.y = Math.atan2(n[0], -n[1]); m.raycast = () => {}; world.add(m); } }
     put(S, M.hard); put(GT, M.gate); put(I, M.inside, { cast: false }); put(dk, M.dark, { cast: false }); put(pl, M.pale); for (const [b, m] of [[pn, M.pane], [sh, M.shop]]) { const o3 = put(b, m, { cast: false }); if (o3) o3.renderOrder = 2; }
   }
+  await ctx.yieldBatch();
   // ================= tower B: the same skin over a glazed base, larger diamonds
   {
     const S = new Bag(), T = LA.b.tower, z0 = LA.b.podium, H = 160, K = 9, half = (H - 1 - z0) / K; for (let i = 0; i < 4; i++) { const a = T[i], b = T[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, n = [-uy, ux, 0], f = (s, z) => [a[0] + ux * s + n[0] * .42 * LA.b.side, a[1] + uy * s + n[1] * .42 * LA.b.side, z], q = L / 4; for (const s of [q, 3 * q]) for (let k = 0; k < K; k++) for (const e of [-1, 1]) k % 2 ? S.bar(f(s, z0 + half * k), f(s + e * q, z0 + half * (k + 1)), 1, .8, 0xe8eaeb, n) : S.bar(f(s + e * q, z0 + half * k), f(s, z0 + half * (k + 1)), 1, .8, 0xe8eaeb, n); }
@@ -135,6 +137,7 @@ export function createKirya(ctx) { // { world, Lit, grain, LAYER, surface, flatL
     put(S, M.hard, { near: 420 }); put(L, M.leaf, { near: lowq ? 120 : 320, cast: !lowq }); put(gl, M.glow, { near: 420, cast: false }); put(W, M.water, { cast: false });
   }
   ctx.solidAt = (x, y) => solid.some((r) => hit(r, x, y)); buildSarona({ ctx, M, flat, R, put, solid, lampsAt }); buildAzrieli({ ctx, M, flat, R, put, solid }); buildTowers({ ctx, M, flat, R, put, solid, lampsAt }); buildStreet({ ctx, M, flat, R, put, solid, lampsAt });
+  await ctx.yieldBatch();
   // Sarona at eye level: planted beds behind low stone walls on the sides that look onto a lane, and the warm floodlights on the house walls
   let wash = null; { const S = new Bag(), L = new Bag(), q = [], u = [], lanes = SARONA.lanes, nearLane = (x, y) => Math.min(...lanes.map(([x0, y0, x1, y1]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1))));
     for (const id of Object.keys(HOUSES)) { const p = ctx.list[id]?.pts; if (!p) continue; const top = Math.min(6.2, (HOUSES[id].e || 5) * .92); edges(p, (P, l, n, i) => { if (l < 2.6) return; const m = P(l / 2, 1.4, 0); if (ctx.inside(m[0], m[1])) return; const k = Math.max(1, Math.round(l / 4.2)); for (let c = 0; c < k; c++) { const a = P(l * c / k, .1, .25), b = P(l * (c + 1) / k, .1, .25), g = (e, z) => [e[0], z, -e[1]]; q.push(...g(a, .25), ...g(b, .25), ...g(b, top), ...g(a, .25), ...g(b, top), ...g(a, top)); u.push(.1, .5, .9, .5, .9, .86, .1, .5, .9, .86, .1, .86); }

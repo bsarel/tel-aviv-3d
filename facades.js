@@ -3,8 +3,8 @@
 // are; this puts solid things exactly on them. Built per building once, drawn only near the viewer.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bayOf } from './fronts.js?v=3';
-import { laundryGeometry, lampGlow, FACT } from './entrances.js?v=9';
+import { bayOf } from './fronts.js?v=4';
+import { laundryGeometry, lampGlow, FACT } from './entrances.js?v=10';
 
 const fr = (x) => x - Math.floor(x), h1 = (n) => fr(Math.sin(n) * 43758.5453123);
 const box = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.translate(x, y, z); return tone(g, c); };
