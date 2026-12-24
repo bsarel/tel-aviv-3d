@@ -95,3 +95,7 @@ Facade details (balconies, shutters, air conditioners) follow the building's era
 Single building records are corrected with `scripts/patch_building.py`, which names the source of each value.
 
 Wall colours of ordinary buildings are typical for the building's era, not measured: no open source covers them.
+
+## Performance
+
+See the [offline browser benchmark](bench/README.md) for repeatable frame timing and visual comparisons.
