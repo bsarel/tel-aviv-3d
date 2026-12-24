@@ -8,12 +8,22 @@
 <title>Tel Aviv in 3D</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&family=Quicksand:wght@700&display=swap">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&family=Quicksand:wght@700&display=swap">
+<link rel="stylesheet" href="style.css?v=7">
 
 <div id="scene"></div>
 <div id="hoods" aria-hidden="true"></div>
-<div id="loading"><div><span id="load-msg">Loading Tel Aviv…</span><progress id="load-bar" max="1" value="0"></progress></div></div>
+<div id="loading">
+  <div id="preview-labels" aria-hidden="true"></div>
+  <div id="preview-tools">
+    <label for="preview-place">Tel Aviv in 3D</label>
+    <select id="preview-place" aria-label="Go to a place"></select>
+  </div>
+  <div id="preview-status" role="status">
+    <span id="load-msg">Loading Tel Aviv…</span>
+    <progress id="load-bar" max="1" value="0" aria-label="Loading city details"></progress>
+  </div>
+</div>
 
 <section id="panel" class="card" aria-label="Map controls">
   <div class="head">
@@ -105,6 +115,7 @@
   "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.3.46/src/plugins/index.js"
 } }
 </script>
-<script type="module" src="app.js?v=77"></script>
+<script type="module" src="preview.js?v=1"></script>
+<script type="module" src="app.js?v=78"></script>
 
 </html>
