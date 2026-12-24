@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "bench": "node bench/run.mjs",
+    "bench:loading": "node bench/compare-loading.mjs",
     "bench:compare": "node bench/compare.mjs",
     "test": "node --test bench/*.test.mjs",
     "build:preview": "node scripts/build_preview.mjs"
