@@ -33,3 +33,28 @@ export async function measure({ scene, frames, warmup }) {
   const png = renderer.domElement.toDataURL('image/png').split(',')[1];
   return { records, png, ratio: getPR(), ...renderer.info.memory };
 }
+
+// Run after timing. Check the city as a whole, including areas outside snapshots.
+export function inventory() {
+  const counts = { busstop: 0, signal: 0, road: 0, deco: 0 };
+  window.__city.world.traverse(obj => {
+    const { kind, list } = obj.userData;
+    if (kind === 'busstop' || kind === 'signal') {
+      if (list.length !== obj.count) throw Error('Lost instance metadata for ' + kind);
+      counts[kind] += obj.count;
+      const m = obj.instanceMatrix.array;
+      for (let i = 0; i < list.length; i++) {
+        if (m[16 * i + 12] !== Math.fround(list[i].x) || m[16 * i + 14] !== Math.fround(-list[i].y)) {
+          throw Error('Instance position and picking data differ for ' + kind);
+        }
+      }
+    }
+    if (kind === 'road' || kind === 'deco') {
+      const g = obj.geometry;
+      if (kind === 'road' && !g.attributes.rid) throw Error('Missing road IDs');
+      counts[kind] += (g.index || g.attributes.position).count / 3;
+    }
+  });
+  if (!Object.values(counts).every(v => v > 0)) throw Error('Incomplete city');
+  return counts;
+}

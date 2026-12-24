@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { scenes, measure } from './scenes.mjs';
+import { scenes, measure, inventory } from './scenes.mjs';
 import { summary } from './stats.mjs';
 
 const { values } = parseArgs({ options: {
@@ -120,6 +120,8 @@ try {
     report.results[scene.name] = { ...stats, ...summary(records), records };
     console.log(scene.name, summary(records));
   }
+  report.inventory = await page.evaluate(inventory);
+  console.log('Scene totals', report.inventory);
   await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
 } finally {
   await browser.close();

@@ -7,7 +7,7 @@ const [a, b] = process.argv.slice(2);
 if (!a || !b) throw Error('Usage: npm run bench:compare -- .bench/baseline .bench/candidate');
 const read = async dir => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'));
 const before = await read(a), after = await read(b);
-for (const key of ['config', 'browser', 'gpu']) {
+for (const key of ['config', 'browser', 'gpu', 'inventory']) {
   if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) throw Error('Mismatched ' + key);
 }
 const metrics = (x, y, keys) => Object.fromEntries(keys.map(k => [k, [x[k], y[k]].join(' → ')]));
