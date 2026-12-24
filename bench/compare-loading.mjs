@@ -1,0 +1,76 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2), split = args.indexOf('--after');
+if (split < 1 || split === args.length - 1) throw Error('Supply baseline directories, --after, then candidate directories');
+const dirs = args.filter(d => d !== '--after');
+const runs = await Promise.all(dirs.map(async dir =>
+  JSON.parse(await readFile(join(dir, 'loading.json'), 'utf8'))));
+const { browser, viewport } = runs[0];
+for (const run of runs) {
+  if (run.browser !== browser || JSON.stringify(run.viewport) !== JSON.stringify(viewport) ||
+      run.trace.interval !== runs[0].trace.interval) throw Error('Mismatched browser, viewport or input schedule');
+}
+
+const before = runs.slice(0, split), after = runs.slice(split);
+const median = values => {
+  values.sort((a,b) => a - b);
+  const i = Math.floor(values.length / 2);
+  return (values[i] + values[values.length - 1 - i]) / 2;
+};
+const metrics = {
+  'Zoom response p50 (ms)': s => s.wheelMs.p50,
+  'Zoom response p95 (ms)': s => s.wheelMs.p95,
+  'Skipped or unfinished inputs': s => s.missed,
+  'Time beyond 50 ms per frame (ms)': s => s.blockedMs,
+  'Wait for next frame p95 (ms)': s => s.frameWaitMs.p95,
+  'Longest frame gap (ms)': s => s.worstGapMs,
+  'Detailed map (s)': s => s.detailedMs / 1000,
+};
+const rows = Object.entries(metrics).map(([name, value]) => {
+  const [a,b] = [before, after].map(group => median(group.map(r => value(r.stats))));
+  return { name, before: +a.toFixed(2), after: +b.toFixed(2), change: a ? ((b / a - 1)*100).toFixed(1) + '%' : '—' };
+});
+console.table(rows);
+const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const seconds = ms => (ms / 1000).toFixed(2) + ' s';
+const scale = Math.ceil(Math.max(...runs.map(r => r.trace.end)) / 1000);
+function timeline({ trace, stats }, i) {
+  const width = ms => 1000 * ms / (scale * 1000);
+  const marks = [];
+  for (let j = 1; j < trace.frames.length; j++) {
+    const prev = trace.frames[j - 1], gap = trace.frames[j].ms - prev.ms;
+    if (gap <= 50) continue;
+    marks.push(`<rect x="${width(prev.ms + 50)}" width="${width(gap - 50)}" height="23" fill="#bc4a2c">
+      <title>${seconds(prev.ms)} · ${escape(prev.stage)} · ${Math.round(gap)} ms gap</title></rect>`);
+  }
+  for (const p of trace.probes) {
+    const latency = p.ms - p.due;
+    marks.push(`<rect y="30" x="${width(p.due)}" width="${Math.max(1, width(latency))}" height="14" fill="#076997">
+      <title>${seconds(p.due)} · ${escape(p.stage)} · ${Math.round(latency)} ms to zoom</title></rect>`);
+  }
+  return `<p>${i < split ? 'Before' : 'After'} · ${seconds(trace.end)} to detail · ${stats.rendered} rendered · ${stats.missed} missed</p>
+    <svg viewBox="0 0 1000 48" width="100%" role="img" aria-label="Browser frame gaps and zoom response times">
+    <rect x="${width(trace.first)}" width="${width(trace.end - trace.first)}" height="47" fill="#edf1f3"/>${marks.join('')}</svg>`;
+}
+const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Map responsiveness during loading</title><style>
+body{font:16px/1.5 system-ui;color:#143042;max-width:980px;margin:4vw auto;padding:0 4vw}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:right}
+th,td{border-bottom:1px solid #dae3ea;padding:7px}th:first-child,td:first-child{text-align:left}
+h1,h2{line-height:1.15}h2{margin-top:2em}svg{display:block}p{margin-bottom:.45rem}
+</style><h1>Map responsiveness during loading</h1>
+<p>Chrome ${escape(browser)} · ${escape(viewport.width)} × ${escape(viewport.height)} · medians of per-run measurements</p>
+<table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>
+${rows.map(r => '<tr>' + Object.values(r).map(v => '<td>' + escape(v) + '</td>').join('') + '</tr>').join('')}
+</tbody></table>
+<h2>From navigation through handoff</h2>
+<p>Each row spans 0–${scale} seconds. Grey covers the first preview through the detailed frame.
+<b style="color:#bc4a2c">Orange</b> shows the portion of each frame gap beyond 50 ms.
+<b style="color:#076997">Blue</b> shows scheduled wheel inputs through their rendered response. Hover for details.</p>
+${runs.map(timeline).join('')}
+<p>Alternating synthetic wheel events every ${Number(runs[0].trace.interval)} ms. Zoom percentiles cover completed inputs.
+The frame wait samples every 10 ms and includes stalls that prevented input dispatch. Timing uses animation frames as a paint proxy.</p></html>`;
+const file = join(dirs[split], 'loading.html');
+await writeFile(file, html);
+console.log('Open', file);
