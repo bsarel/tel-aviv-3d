@@ -1,0 +1,27 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PNG } from 'pngjs';
+import { diffPixels } from './stats.mjs';
+
+const [a, b] = process.argv.slice(2);
+if (!a || !b) throw Error('Usage: npm run bench:compare -- .bench/baseline .bench/candidate');
+const read = async dir => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'));
+const before = await read(a), after = await read(b);
+for (const key of ['config', 'browser', 'gpu']) {
+  if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) throw Error('Mismatched ' + key);
+}
+const metrics = (x, y, keys) => Object.fromEntries(keys.map(k => [k, [x[k], y[k]].join(' → ')]));
+console.table([metrics(before.startup, after.startup, ['dataMs', 'initMs', 'firstMs', 'calls', 'triangles'])]);
+const rows = [];
+for (const { name } of before.config.scenes) {
+  const x = before.results[name], y = after.results[name];
+  if (x.ratio !== y.ratio) throw Error('Pixel ratio changed for ' + name);
+  const capture = async dir => PNG.sync.read(await readFile(join(dir, name + '.png')));
+  const { changed, max, diff } = diffPixels(await capture(a), await capture(b));
+  if (changed) {
+    await writeFile(join(b, name + '.diff.png'), PNG.sync.write(diff));
+    process.exitCode = 1;
+  }
+  rows.push({ name, ...metrics(x, y, ['fps', 'p95', 'cpuMs', 'calls', 'triangles']), changed, max });
+}
+console.table(rows);
