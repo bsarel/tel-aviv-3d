@@ -4,7 +4,8 @@
   "scripts": {
     "bench": "node bench/run.mjs",
     "bench:compare": "node bench/compare.mjs",
-    "test": "node --test bench/*.test.mjs"
+    "test": "node --test bench/*.test.mjs",
+    "build:preview": "node scripts/build_preview.mjs"
   },
   "engines": { "node": ">=20" },
   "devDependencies": {

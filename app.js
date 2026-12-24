@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MapControls } from 'three/addons/controls/MapControls.js';
+import { renderer, camera, controls, LOWQ, PR_MAX, previewReady, finishPreview, tick, initialLanguage, PLACE_HE } from './preview.js?v=1';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNear } from './near.js?v=12';
 import { KIND, CANOPY, CROWN_R, SPECIES_LABEL, farShapes, createPlanting } from './trees.js?v=4';
@@ -15,14 +15,14 @@ import { nCells, FRONT_GLSL, FRONT_MAIN, planArcades, arcadePiers, planFronts, f
 import { applyFixes, buildFixes } from './fixes.js?v=2';
 import { createWater } from './water.js?v=3';
 import { shapeKirya, plantKirya, createKirya } from './kirya.js?v=9';
-import { parseFurniture, placeLamps, createFurniture } from './furniture.js?v=14';
+import { parseFurniture, placeLamps, createFurniture } from './furniture.js?v=15';
 import { prepareHuts } from './huts.js?v=1';
 import { prepareCoast, shoreLookup, seaMaterial, calmWater, openWater, buildCoast } from './coast.js?v=13';
 import { addLamps } from './shore.js?v=3';
 import { level, rideLevel, setLevel, twoLevels, onRamps, lineLevel } from './level.js?v=5'; // the beach lies lower than the town
 import { standingCoaches } from './trains-kit.js?v=2';
 import { createTrains } from './trains.js?v=4'; // the trains of the live feed, on their tracks
-import { createBridges } from './bridges.js?v=4'; // the Ayalon in its channel, viaducts, ramps, footbridges
+import { createBridges } from './bridges.js?v=5'; // the Ayalon in its channel, viaducts, ramps, footbridges
 let BR = null;
 import { readEntrances, wallDoors, curvedEdges, isOpenGround, floorH, pillarsOf, lobbyBox, lampGlow, createEntrances } from './entrances.js?v=9';
 import { SKIN_PARS, SKIN_READ, SKIN_MAIN, skinTable, applyTowers, createTowers } from './towers.js?v=3';
@@ -37,7 +37,7 @@ import { createDrivers, fading } from './drivers.js?v=1'; // a driver for every 
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const tick = () => new Promise((r) => setTimeout(r, 0)); // yield to the browser without waiting for a frame (frames pause in background tabs)
+
 function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const rand = rng(1909);
 
@@ -66,6 +66,7 @@ const FILES = { meta: 'meta.json', areas: 'areas.json', buildings: 'buildings.b6
 const fromB64 = (txt) => { const s = atob(txt.replace(/\s+/g, '')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
 let loaded = 0;
 const setLoad = (msg, v) => { $('load-msg').textContent = msg; if (v != null) $('load-bar').value = v; };
+await previewReady;
 const D = Object.fromEntries(await Promise.all(Object.entries(FILES).map(async ([k, f]) => {
   const r = await fetch(`${f}?d=20261223zz`); if (!r.ok) /* the date moves when the data does, so nobody gets new code with old data */ throw new Error(`${f}: ${r.status}`);
   const v = f.endsWith('.json') ? await r.json() : f.endsWith('.bin') ? await r.arrayBuffer() : fromB64(await r.text());
@@ -76,7 +77,7 @@ prepareGrounds(D); // courts, ponds, lots, dropped records, trees seen from the 
 const M = D.meta, QU = 1 / M.q;
 // ---- language: Hebrew and English, with RTL/LTR layout
 const URLH = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((kv) => kv.split('=')));
-let LANG = (() => { if (URLH.l === 'he' || URLH.l === 'en') return URLH.l; try { const v = localStorage.getItem('tlv3d-lang'); if (v === 'he' || v === 'en') return v; } catch {} return (navigator.language || '').toLowerCase().startsWith('he') ? 'he' : 'en'; })();
+let LANG = initialLanguage;
 const DICT = {
   en: {
     title: 'Tel Aviv in 3D', sub: 'Every municipal building with its measured height and year built, and live buses. Click a building, street, bus stop or bus; click a bus to follow it.',
@@ -179,7 +180,6 @@ const ptsOf = (obj, coords) => { const p = new Array(obj.n); for (let k = 0; k <
 // world: x = east, z = -north
 
 // ------------------------------------------------------------------ renderer, scene, camera
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 // a city-wide set of copies split into neighbourhoods, so only the ones in view are drawn
 const chunks = [];
 function chunked(src, cell, reach) {
@@ -188,15 +188,12 @@ function chunked(src, cell, reach) {
 }
 // quality tier: phones and small touch screens get lighter shadows and textures; the frame loop also lowers the
 // drawing resolution when frames run slow and raises it again when there is room
-const LOWQ = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 // desktops light every surface from the sky as well as the sun and let it reflect; phones keep the cheaper shading
 const Lit = litByLamps(LOWQ ? class extends THREE.MeshLambertMaterial { constructor({ roughness, metalness, envMapIntensity, ...p } = {}) { super(p); } } : class extends THREE.MeshStandardMaterial { constructor(p) { super({ roughness: 0.86, metalness: 0, envMapIntensity: 0.62, ...p }); } }); // and after dark the street lamps light whatever stands near them (light.js)
-const PR_MAX = Math.min(devicePixelRatio, LOWQ ? 1.5 : 1.75); let prNow = PR_MAX;
-renderer.setPixelRatio(prNow);
+let prNow = PR_MAX;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-$('scene').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 // The Ayalon is a concrete flood channel between the lanes of the highway, dry for most of the year: it is not drawn as a blue river.
 for (const a of D.areas) { if (a.k !== 'water' || a.n || a.r[0].length < 400) continue; const r = a.r[0]; let c = false;
@@ -234,13 +231,7 @@ function railGap(x, y) { // metres to the nearest surface track centreline (99 w
 }
 const world = new THREE.Group(); scene.add(world); // the drawn city
 const noPhoto = (m) => { if (m) m.userData.noPhoto = true; return m; }; // drawn things the aerial photograph already shows
-const camera = new THREE.PerspectiveCamera(38, 1, 1.5, 30000);
-const controls = new MapControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.12; controls.maxPolarAngle = 1.38; controls.minDistance = 3; controls.maxDistance = 9000; controls.screenSpacePanning = false;
 const START = M.places[0].p;
-controls.target.set(START[0], 0, -START[1]);
-camera.position.set(START[0] + 420, 460, -START[1] + 620);
-
 const hemi = new THREE.HemisphereLight(0xdfefff, 0xb9a98a, 1.0);
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
 sun.castShadow = true; sun.shadow.mapSize.set(LOWQ ? 2048 : 4096, LOWQ ? 2048 : 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.8;
@@ -468,10 +459,12 @@ const roadEnds = new Map();
   const f = D.roadfix, P = (q) => { const o = []; for (let i = 0; i < q.length; i += 2) o.push([q[i] / 4, q[i + 1] / 4]); return o; }, put = (r, w4, q) => { if (q.length) { r.pts = P(q); r.w = w4 / 4; r.flags &= ~4; } else r.flags |= 4; }; if (f.n === R.list.length) { for (const [i, w4, q] of f.fix) put(R.list[i], w4, q); for (const [i, w4, q] of f.more) { const r = { ...R.list[i], i: R.list.length }; put(r, w4, q); R.list.push(r); } } }
 R.list.forEach((r) => { r.pts = r.pts || ptsOf(r, R.coords); if (WALK.has(rcls(r))) COAST.trim(r, (x, y) => groundKind(x, y) === 'water' && inPoly(nogoGrid.sea, x, y)); });
 BR = createBridges({ J: D.bridges, roads: R.list, rails: M.rails, cls: rcls, street: (c) => STREET.has(c), walk: (c) => WALK.has(c), drive: (c) => DRIVE.has(c) }); // before the streets are drawn: it cuts long lines into short ones
+await tick();
 const ST = createStreets({ v: '?v=13', kerbs: D.kerbs, gaps: D.kgap, tiles: D.gnd, names: M.streets, ways: D.ways, R, rcls, strips, Strip, quad, surface, Lit, lowq: LOWQ, world, flatLayer, groundU }); // real kerbs, the ground by what it is made of, road paint
-R.list.forEach((r) => {
+for (const r of R.list) {
+  if (r.i % 1000 === 0) await tick();
   const c = rcls(r); const pts = r.pts; BR.own(strips, r.i);
-  if (r.flags & 4) return; // tunnels are not drawn
+  if (r.flags & 4) continue; // tunnels are not drawn
   if (DRIVE.has(c)) {
     const motor = c.startsWith('motorway') || c.startsWith('trunk');
     if (STREET.has(c) && !motor) ribbon(strips.sidewalk, pts, r.w + (c === 'living_street' ? 2 : ST.has(r.i) ? 9 : 6.4), r.i);
@@ -491,7 +484,7 @@ R.list.forEach((r) => {
   } else if (c === 'cycleway') {
     if (!ST.bikes.has(r.i)) ribbon(strips.cycle, pts, r.w, r.i);
   }
-});
+}
 const deadEnd = new Map(D.roadfix.ends.map((e) => [Math.round(e[0] * 2) + ',' + Math.round(e[1] * 2), e])); D.roadfix = null; // a street that ends nowhere ends square, with a kerb across it, or runs into the car park behind
 for (const [k, e] of roadEnds) { BR.own(strips, e.rid); const q = deadEnd.get(k); if (q) { if (q[6] && !q[5]) { disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); quad(strips.kerb, e.p[0] + q[2] * 0.14, e.p[1] + q[3] * 0.14, -q[3], q[2], q[4] + 0.6, 0.28); } continue; } if (e.sw) disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); disc(e.motor ? strips.motorway : strips.asphalt, e.p, e.w / 2, e.rid, 12); }
 
@@ -564,9 +557,11 @@ function streetTiles(mesh) {
   }
   return tiles;
 }
-const roadMeshes = []; BR.split(strips); ST.finish(); // what lies on a bridge, a ramp or the floor of the channel leaves the flat layers
+await tick();
+const roadMeshes = []; await BR.split(strips, tick); ST.finish(); // what lies on a bridge, a ramp or the floor of the channel leaves the flat layers
 for (const k in BR.up) { const [c, sf] = k === 'kerbK' ? [0xb4b1a9, SURF.kerb] : k === 'bike' ? [0x4a5a50, SURF.redway] : [STRIP_MAT[k][0], STRIP_SURF[k]], m = BR.raise(k, () => surface(new Lit({ color: c, side: THREE.DoubleSide }), sf)); if (m) world.add(m); }
 for (const [k, S] of Object.entries(strips)) {
+  await tick();
   if (!S.n || !STRIP_MAT[k]) continue;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(S.pos, 3));
@@ -974,6 +969,7 @@ const stopWithin = (x, y, r) => { const cx = Math.floor(x / 32), cy = Math.floor
 const fgrid = new Map(); // every drawn footprint, low ones included: nothing on the street may stand inside one
 const BCELL = 50, bgrid = new Map();
 for (const b of B.list) {
+  if (b.i % 4000 === 0) await tick();
   const p = KD.ring(b, ptsOf(b, B.coords)); b.pts = p;
   let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const q of p) { cx += q[0]; cy += q[1]; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
@@ -1153,6 +1149,7 @@ const HUTS = prepareHuts(D.furnInfo.huts, B.list, roadGap); // kiosks, transform
 dressKinds(KD, { list: B.list, tab: twTab, roofC, shops: shopHosts, roadDepth }); facadeUniforms.uTw.value = twTab.texture();
 const IBN = [], WALKS = [], SERVED = [], MKT = new Set([6739, 6740, 831, 2987, 2988, 2989, 2990, 2991, 4301, 4302, 6134, 17641, 21952]); for (const [ri, r] of R.list.entries()) { const nm = r.name && M.streets[r.name - 1], w = rcls(r) === 'pedestrian'; const sv = MKT.has(ri) || nm === 'הכרמל' && w || nm === 'לוינסקי' && r.pts && r.pts[0][0] > -2400 && r.pts[0][0] < -1840; if (!r.pts || !w && !sv && nm !== 'אבן גבירול') continue; for (let i = 0; i + 1 < r.pts.length; i++) { const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4)); for (let k = 0; k <= m; k++) { const q = [ax + (bx - ax) * k / m, ay + (by - ay) * k / m]; if (sv) SERVED.push(q); if (w) WALKS.push(q); else if (!sv) IBN.push(q); } } }
 for (const b of B.list) if (b.pts && b.pts.length > 2 && signedArea(b.pts) < 0) b.pts.reverse();
+await tick();
 const arcades = planArcades(B.list, (b) => ST.arcade(b), IBN, inFootprint), FRONTS = planFronts({ list: B.list, shops: D.shops, fronts: D.fronts, walks: WALKS, served: SERVED, inside: inFootprint, gap: roadGap }), GATES = planGates(B.list, inFootprint, (x, y) => (ST.clear(x, y, .5) ? roadGap(x, y) : -1), onGreen); facadeUniforms.uFront.value = FRONTS.tex; D.fronts = D.shops = null; // shops bay by bay, covered walks, main entrances: fronts.js
 // offices, schools, workshops, halls: kinds.js
 setBack(D.kinds.flush, D.kinds.lower, tiles); // walls of two houses in one plane
@@ -1365,12 +1362,15 @@ const treeMat = LOWQ ? new Lit({ vertexColors: true, flatShading: true }) : grai
 const TV = new DataView(D.trees); const NT = TV.getUint32(0, true); let treesOnRoad = 0, treesInBuilding = 0, treesOffGround = 0;
 // the survey can be metres off: a trunk that falls on a measured parking lane or carriageway moves to the nearest free ground behind the kerb
 const treeSpots = new Set(); let treesMoved = 0, treesInLane = 0; const offLane = (x, y) => { if (ST.clear(x, y, 0.35)) return [x, y]; for (let q = 0.5; q <= 5.5; q += 0.5) for (let k = 0; k < 16; k++) { const a = k * 0.3927, X = x + Math.cos(a) * q, Y = y + Math.sin(a) * q; if (roadGap(X, Y) > 0.9 && !inFootprint(X, Y) && ST.clear(X, Y, 0.35) && !treeSpots.has(Math.round(X / 3) * 100003 + Math.round(Y / 3))) { treesMoved++; return [X, Y]; } } treesInLane++; return null; };
-for (let i = 0; i < NT; i++) { const o = 4 + i * 8; const at0 = offLane(TV.getInt16(o, true) * QU, TV.getInt16(o + 2, true) * QU); if (!at0) continue; const [x, y] = at0; if (roadGap(x, y) < 0.8 || BR.above(x, y)) { treesOnRoad++; continue; } /* nor on a bridge or through it */ /* no tree stands in the carriageway */ if (inFootprint(x, y)) { treesInBuilding++; continue; } /* nor inside a building */ if (groundKind(x, y) || railGap(x, y) < 2.2) { treesOffGround++; continue; } /* nor in water, on a sports pitch or on the rails */ { const tr = [x, y, TV.getUint8(o + 4), TV.getUint8(o + 5)]; tr[13] = TV.getUint8(o + 6) / 10; tr[14] = TV.getUint8(o + 7) / 10; getTile(x, y).trees.push(tr); treeSpots.add(Math.round(x / 3) * 100003 + Math.round(y / 3)); } /* [13] crown radius, [14] height, metres */ }
+for (let i = 0; i < NT; i++) {
+  if (i % 2000 === 0) await tick();
+  const o = 4 + i * 8; const at0 = offLane(TV.getInt16(o, true) * QU, TV.getInt16(o + 2, true) * QU); if (!at0) continue; const [x, y] = at0; if (roadGap(x, y) < 0.8 || BR.above(x, y)) { treesOnRoad++; continue; } /* nor on a bridge or through it */ /* no tree stands in the carriageway */ if (inFootprint(x, y)) { treesInBuilding++; continue; } /* nor inside a building */ if (groundKind(x, y) || railGap(x, y) < 2.2) { treesOffGround++; continue; } /* nor in water, on a sports pitch or on the rails */ { const tr = [x, y, TV.getUint8(o + 4), TV.getUint8(o + 5)]; tr[13] = TV.getUint8(o + 6) / 10; tr[14] = TV.getUint8(o + 7) / 10; getTile(x, y).trees.push(tr); treeSpots.add(Math.round(x / 3) * 100003 + Math.round(y / 3)); } /* [13] crown radius, [14] height, metres */ }
 plantKirya(tiles, getTile);
 for (const t of tiles.values()) for (const tr of t.trees) if (tr[13] == null) { const K = KIND[tr[2]] || KIND[0]; tr[13] = K.R * 0.75; tr[14] = K.H * 0.75; } // trees planted by hand carry no size of their own: young ones
 const treeTint = new THREE.Color();
 for (const t of tiles.values()) {
   if (!t.trees.length) continue;
+  await tick();
   for (const gen of [false, true]) {
     const bySp = new Map();
     for (const tr of t.trees) { if ((tr[3] === 0) !== gen) continue; const g = (KIND[tr[2]] || KIND[0]).far; if (!bySp.has(g)) bySp.set(g, []); bySp.get(g).push(tr); }
@@ -1545,7 +1545,8 @@ const poiMesh = instanced(byK(['cafe', 'restaurant', 'bar', 'fast_food']), poiGe
 // street lamps: glow sprites along streets, lit at dusk and night
 const furnCtx = { ped: (r) => rcls(r) === 'pedestrian' && r.w >= 3 && !(r.flags & 6), world, Lit, lowq: LOWQ, data: parseFurniture(D.furn), info: D.furnInfo, agrid, ACELL, fgrid, BCELL, roads: R.list, street: (r) => STREET.has(rcls(r)), lit: (r) => DRIVE.has(rcls(r)) && rcls(r) !== 'service' && !(r.flags & 4), streets: M.streets, streetsEn: M.streetsEn, signals: signalPoles, stops: shownStops, crossings: byK(['crossing']), areas: D.areas, onGreen, inFootprint, roadGap, groundKind: (x, y) => groundKind(x, y) || (ST.clear(x, y, 0.2) && !BR.lane(x, y) ? null : 'lane'), railGap, treeNear, inShelter }; // nothing stands in a measured parking lane
 furnCtx.dropTrees = (x, y, r) => { let n = 0; const cx = Math.floor(x / TCELL), cy = Math.floor(y / TCELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const tr of tgrid.get((cx + i) * 100003 + cy + j) || []) if (tr[7] && Math.hypot(tr[0] - x, tr[1] - y) < r) { tr[7] = tr[8] = 0; tr[4] = 0; if (tr[5]) { tr[5].setMatrixAt(tr[6], zeroM); tr[5].instanceMatrix.needsUpdate = true; } n++; } return n; };
-const LAMPS = furnCtx.lamps = placeLamps(furnCtx), lampPos = LAMPS.pos, lampList = LAMPS.list;
+await tick();
+const LAMPS = furnCtx.lamps = await placeLamps(furnCtx, tick), lampPos = LAMPS.pos, lampList = LAMPS.list;
 addLamps(LAMPS, (x, y) => !inFootprint(x, y) && roadGap(x, y) > 0.6 && groundKind(x, y) !== 'water');
 BR.masts(LAMPS, 2, (x, y, deck) => !inFootprint(x, y) && !inShelter(x, y, 0.3) && roadGap(x, y) > 0.32 && (deck || groundKind(x, y) !== 'water') && railGap(x, y) > 1.6);
 // Index each signal in every 8 m cell touched by its 1 m clearance.
@@ -2222,23 +2223,32 @@ function laneGeom(e) { // lanes in the bus's direction, lane width, and offset o
     world.add(G); }
   M.counts.boats = sails.length + motors.length + rows.length; M.counts.umbrellas = umbs.length; M.counts.lifeguardHuts = huts.length; M.counts.tiledRoofs = nRoofs; M.counts.tiledRoofCandidates = nCand; M.counts.roofSamples = [0.2, 0.5, 0.8].map((k) => { const i = Math.floor((rp.length / 54) * k) * 54; return [Math.round(rp[i]), Math.round(-rp[i + 2])]; });
 }
+await tick();
 const near = createNear({ world, tgrid, TCELL, lamps: [], lowq: LOWQ, Lit, treeOk: (tr) => showGen || tr[3] !== 0 }); // detailed trees and lamp posts around the viewer only
+await tick();
 const grounds = createGrounds({ rails: M.rails, standing: (list) => standingCoaches({ world, Lit, lowq: LOWQ }, list), world, Lit, grain, stone: LAYER.concrete, surface, flatLayer, lowq: LOWQ, J: D.grounds, planting: D.planting, tiles: D.gnd, areas: D.areas, paths: R.list.filter((r) => !DRIVE.has(rcls(r)) && r.pts), roadGap, railGap, inFootprint, treeNear, water: (x, y) => groundKind(x, y) === 'water',
   deck: (x, y) => { let h = 0; for (const b of fgrid.get(Math.floor(x / BCELL) * 100003 + Math.floor(y / BCELL)) || []) { let c = false; for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) { const [a, e] = b.pts[i], [f, g] = b.pts[j]; if ((e > y) !== (g > y) && x < (f - a) * (y - e) / (g - e) + a) c = !c; } if (c) h = Math.max(h, b.h); } return h; },
   furn: (x, y, r, k) => { const c = furniture.cell; for (let i = Math.floor((x - r) / c); i <= Math.floor((x + r) / c); i++) for (let j = Math.floor((y - r) / c); j <= Math.floor((y + r) / c); j++) for (const it of furniture.build(i, j).it) if (it[0] === k && Math.hypot(it[1] - x, it[2] - y) < r) return true; return false; } }); // sports grounds, cemeteries, stations, depots, yards, power lines
+await tick();
 const planting = createPlanting({ world, leafMat: near.leafMat, lowq: LOWQ, D: D.planting, areas: D.areas, paths: R.list.filter((r) => !DRIVE.has(rcls(r))), free: (x, y) => !inFootprint(x, y) && roadGap(x, y) > 3, grassy: (x, y) => ST.at(x, y) === 6 || !ST.covers(x, y) }); // hedges, flower beds, grass blades
 const waters = createWater({ world, Lit, lowq: LOWQ, areas: D.areas, kinds: D.pools });
+await tick();
 const kirya = createKirya({ world, Lit, grain, LAYER, surface, flatLayer, lowq: LOWQ, glow: glowTex, list: B.list, rails: M.rails, inside: inFootprint, roadGap, railGap, treeGap: (x, y) => treeNear(x, y, 4) });
+await tick();
 const bridgeStats = BR.build({ world, Lit, grain, LAYER, surface, SURF, lowq: LOWQ, inside: inFootprint, roadGap }); furnCtx.solid = (x, y) => kirya.solid(x, y) || grounds.kept(x, y); furnCtx.huts = HUTS; const furniture = createFurniture(furnCtx); // everything that stands in the street, around the viewer only
 buildFixes({ world, Lit, lowq: LOWQ, gap: roadGap }, FIX); // sun roofs, tents and building sites
+await tick();
 const coast = buildCoast({ D, prep: COAST, levels: LEVELS, list: B.list, treeGap: (x, y) => treeNear(x, y, 4), SH: SHORE, seaU, skyU, world, Lit, grain, LAYER, surface, flatLayer, lowq: LOWQ, roadGap, inside: inFootprint, groundKind, pathGap: (() => { const G = new Map(), C = 20; for (const r of R.list) if (WALK.has(rcls(r))) for (let i = 0; i + 1 < r.pts.length; i++) { const [a, b] = r.pts[i], [c, d] = r.pts[i + 1]; if (a > -900) continue; for (let x = Math.floor((Math.min(a, c) - 3) / C); x <= Math.floor((Math.max(a, c) + 3) / C); x++) for (let y = Math.floor((Math.min(b, d) - 3) / C); y <= Math.floor((Math.max(b, d) + 3) / C); y++) { const k = x * 100003 + y; if (!G.has(k)) G.set(k, []); G.get(k).push([a, b, c, d]); } } return (x, y) => { let m = 99; for (const [a, b, c, d] of G.get(Math.floor(x / C) * 100003 + Math.floor(y / C)) || []) { const e = c - a, f = d - b, t = Math.max(0, Math.min(1, ((x - a) * e + (y - b) * f) / (e * e + f * f || 1))); m = Math.min(m, Math.hypot(x - a - e * t, y - b - f * t)); } return m; }; })() });
+await tick();
 const shops = createShops({ world, Lit, lowq: LOWQ, placed: FRONTS.placed }), gates = createGates({ world, Lit, grain, lowq: LOWQ, glow: lampGlow, list: GATES, names: M.names, tree: treeNear });
 const towers = createTowers({ world, Lit, grain, lowq: LOWQ, tab: twTab, list: twList, canvasTex });
 const civic = createCivic({ world, Lit, grain, lowq: LOWQ, canvasTex, open: (x, y) => roadGap(x, y) > 0.6 && railGap(x, y) > 1.8 });
+await tick();
 const kinds = createKinds({ world, Lit, grain, lowq: LOWQ, chunks, roofC, tab: twTab, list: B.list, gap: roadGap, inside: inFootprint }, KD), kindsNear = createTowers({ world, Lit, grain, lowq: LOWQ, tab: twTab, list: KD.done, canvasTex }); // roof plant, hall roofs, sails, doors; solid fins and mullions near the viewer
 const facades = createFacades({ world, Lit, grain, lowq: LOWQ, inside: inFootprint, street: (x, y) => roadGap(x, y) < 3, blocked: (x, y) => inFootprint(x, y) || roadGap(x, y) < 0.35 || railGap(x, y) < 2.2,
   cells(x, y, r) { const S = new Set(); for (let i = Math.floor((x - r) / BCELL); i <= Math.floor((x + r) / BCELL); i++) for (let j = Math.floor((y - r) / BCELL); j <= Math.floor((y + r) / BCELL); j++) for (const b of fgrid.get(i * 100003 + j) || []) if (!b.hidden) S.add(b); return [...S]; } }); // solid balconies, frames, awnings on the houses around the viewer
 const cellsNear = (x, y, r) => { const S = new Set(); for (let i = Math.floor((x - r) / BCELL); i <= Math.floor((x + r) / BCELL); i++) for (let j = Math.floor((y - r) / BCELL); j <= Math.floor((y + r) / BCELL); j++) for (const b of fgrid.get(i * 100003 + j) || []) S.add(b); return [...S]; };
+await tick();
 const entrances = createEntrances({ world, Lit, grain, surface, flat: flatLayer, lowq: LOWQ, data: ENT, list: B.list, tiled: (b) => !rkTile(b), cells: cellsNear, inside: inFootprint, pave: (x, y, m) => ST.clear(x, y, m), gap: roadGap, wet: (x, y) => !!groundKind(x, y), rail: railGap, tree: treeNear, green: onGreen, wall: (b) => wallColour(b.style, (b.seed || 0) / 255, b.paint).map((v) => Math.pow(v, 2)),
   stop: (x, y, r) => shownStops.some((s) => Math.abs(s.x - x) < r && Math.hypot(s.x - x, s.y - y) < r) }); // doors, number plates, pillars' lobbies, front yards
 function roadGap(x, y) { // metres from a point to the nearest asphalt edge, looking up to ~16 m around (negative = on the asphalt)
@@ -2728,7 +2738,6 @@ function writeHash() {
   const h = '#' + parts.join('&'); if (h !== lastHash) { lastHash = h; history.replaceState(null, '', h); }
 }
 const HASH = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((kv) => kv.split('=')));
-if (HASH.c) { const [x, y, dist, az, pol] = HASH.c.split(',').map(Number); if ([x, y, dist, az, pol].every(Number.isFinite)) { controls.target.set(x, 0, -y); camera.position.set(x + dist * Math.sin(pol) * Math.sin(az), dist * Math.cos(pol), -y + dist * Math.sin(pol) * Math.cos(az)); controls.update(); } }
 // ---- touch gestures, as on a phone map. One finger pans. Two fingers: pinch zooms about the point between them, a
 // twist turns the map about that point, moving both together pans, and sliding both up or down tilts. The ground
 // under the fingers stays under the fingers. Double tap zooms in, a two-finger tap zooms out.
@@ -2915,7 +2924,7 @@ $('info').addEventListener('click', (e) => {
 // ------------------------------------------------------------------ search: lines, stops, addresses, streets, places (Hebrew and English)
 const FINALS = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 function norm(x) { return String(x || '').toLowerCase().normalize('NFKD').replace(/[֑-ׇ̀-ͯ]/g, '').replace(/[ךםןףץ]/g, (c) => FINALS[c]).replace(/["'`׳״’‘.\-–,()/\\]/g, ' ').replace(/(^| )שד( |$)/g, '$1שדרות$2').replace(/\s+/g, ' ').trim(); }
-const PLACE_HE = { Rothschild: 'שדרות רוטשילד', Azrieli: 'עזריאלי', 'Old Jaffa': 'יפו העתיקה', Florentin: 'פלורנטין', 'Dizengoff Sq.': 'כיכר דיזנגוף', 'Old Port': 'נמל תל אביב', 'Yarkon Park': 'פארק הירקון', 'Ramat Aviv': 'רמת אביב', 'Savidor station': 'תחנת סבידור' };
+
 let IDX = null;
 function buildIndex() {
   const E = [];
@@ -3122,8 +3131,6 @@ function uiTick(dt, now) {
 }
 
 // ------------------------------------------------------------------ loop
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
 let lastT = performance.now(), frame = 0;
 const ease = (x) => 1 - Math.pow(1 - x, 3);
 
@@ -3241,6 +3248,11 @@ const frameLoop = (now) => {
   if (life) { const f = cockpitOn ? camera.position : controls.target; life.tick(f.x, -f.z, camDist < 420 && !PH.on, dt, now / 1000, hourNow(), nightF); }
   if (frame % 12 === 0) BR.tick(camera.position, !PH.on);
   drawScene();
+  if (frame === 1) {
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    finishPreview();
+  }
 };
 const treesAt = (x, y, r) => { const o = [], n = Math.ceil(r / TCELL), cx = Math.floor(x / TCELL), cy = Math.floor(y / TCELL); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const tr of tgrid.get((cx + i) * 100003 + cy + j) || []) if (tr[7] !== 0 && Math.hypot(tr[0] - x, tr[1] - y) <= r) o.push(tr); return o; };
 ST.gap(roadGap, (x, y) => !BR.H.near(x, y) && !level(x, y)); const S3 = createStreets3d({ world, Lit, lowq: LOWQ, data: D.places, R, rcls, names: M.streets, gap: roadGap, inside: inFootprint, railGap, trees: treesAt, cls: ST.at, line: ST.onStreet, roadsNear: ST.roadsNear, mids: ST.mids, clear: ST.clear, hour: () => hourNow() }); // tram stops, stalls, fences, pits and covers
@@ -3264,7 +3276,6 @@ const OUTH = [.3, .18, .1, .07, .06, .1, .25, .5, .7, .8, .85, .9, .95, .95, .9,
     return createLife({ day: () => S3.open().d, doorNear, works: FRONTS.works, shopNear: (() => { const G = new Map(); for (const q of shops.placed) { const k = Math.floor(q.x / 10) * 100003 + Math.floor(q.y / 10); (G.get(k) || G.set(k, []).get(k)).push(q); } return (x, y) => { let m = 99; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of G.get((Math.floor(x / 10) + i) * 100003 + Math.floor(y / 10) + j) || []) m = Math.min(m, Math.hypot(q.x - x, q.y - y) - q.w * .4); return m; }; })(), world, Lit, lowq: LOWQ, v: '?v=1', kit: s.kit, city: lifeCtx, street: s, roads: R.list, cls: rcls, shops: shops.placed.concat(furniture.cafes), stops: shownStops, benchesNear(x, y, r) { const o = [], c = furniture.cell; for (let i = Math.floor((x - r) / c); i <= Math.floor((x + r) / c); i++) for (let j = Math.floor((y - r) / c); j <= Math.floor((y + r) / c); j++) for (const it of furniture.build(i, j).it) if (it[0] === 'bench' && Math.hypot(it[1] - x, it[2] - y) < r) o.push({ x: it[1], y: it[2], rot: Math.atan2(-it[3][2], it[3][0]) }); return o; }, roof(x, y) { let h = 0; for (const b of fgrid.get(Math.floor(x / BCELL) * 100003 + Math.floor(y / BCELL)) || []) if (b.h > h && x >= b.bb[0] && x <= b.bb[2] && y >= b.bb[1] && y <= b.bb[3] && inPolyPt(x, y, b.pts)) h = b.h; return h; }, crossings: POINTS.filter((p) => p.k === 'crossing'), camera, stopNear, lawn: (x, y) => { if (!nogoGrid.ready) nogoBuild(); for (const P of greenGrid.get(Math.floor(x / NG_CELL) * 100003 + Math.floor(y / NG_CELL)) || []) if (P.src !== 'plaza' && inPoly(P, x, y)) return true; return false; }, blocked: (x, y, t) => inFootprint(x, y) || !!groundKind(x, y) || railGap(x, y) < 2.4 || treeNear(x, y, 2) < t || postNear(x, y) || kirya.solid(x, y) || furniture.taken(x, y, 0.3) }).then((l) => { life = l; window.__city.life = l; s.rewalk(); }); }).catch((e) => console.warn('street life', e)); }
 loadMaterials(LOWQ, renderer).catch((e) => console.warn('materials', e)); // the drawn patterns stand in until they arrive
 renderer.setAnimationLoop(frameLoop);
-$('loading').remove();
 const simulate = (sec, after) => { clock = Date.now() / 1000 - liveLag; stepMs = 1e9; for (let t = 0; t < sec; t += 1 / 60) { clock += 1 / 60; frameDt = 1 / 60; updateBuses(); if (after) after(t); } stepMs = 6; };
 // collision audit: simulate live traffic and test every drawn bus each sampled frame against the drawn asphalt, buildings, trees and the other buses
 function obbOverlap(a, b) {
