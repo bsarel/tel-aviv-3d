@@ -1,3 +1,4 @@
+import { renderReport } from './report.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -25,3 +26,6 @@ for (const { name } of before.config.scenes) {
   rows.push({ name, ...metrics(x, y, ['fps', 'p95', 'cpuMs', 'calls', 'triangles']), changed, max });
 }
 console.table(rows);
+const reportPath = join(b, 'comparison.html');
+await writeFile(reportPath, renderReport(a, b, before, after, rows));
+console.log('Open', reportPath);
