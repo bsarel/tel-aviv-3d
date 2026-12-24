@@ -27,3 +27,29 @@ The runner uses a separate random stream for cars so changing the number of Thre
 Open `comparison.html` in the candidate directory for the metrics and side-by-side captures. Keep the two output directories in their relative locations so the report can load both sets of images. The report is local and does not contain the images inline.
 
 See the [first optimization results](results.md) for measured savings, visual checks and trade-offs.
+
+## Progressive loading
+
+Run a separate browser session for the interaction budget. This leaves the fixed camera paths and pixel comparisons unchanged.
+
+```sh
+npm run bench -- --interaction --out .bench/drag
+npm run bench -- --interaction --mobile --out .bench/pinch
+npm run bench -- --interaction --network --out .bench/transfer
+```
+
+Add `--root /path/to/previous/checkout` for the baseline. The test still saves its results when the three-second budget is exceeded and exits with status 1. Each session writes `interaction.json` and an `interactive.png` screenshot taken after the timed gestures.
+
+- `visibleMs` measures navigation to the first drawn map with an unobstructed canvas centre. The test waits for the next animation frame after submission to allow a paint. This is a browser timing proxy for display.
+- `panMs` includes a mouse or one-finger drag moving the map target by over one metre. `usableMs` includes that drag followed by a wheel or two-finger pinch reducing camera distance by at least 1%. Both movements must appear in rendered poses. The test includes automation overhead.
+- `detailedMs` uses the same observation for the detailed scene. When the preview appears, the test requires both gestures to complete there. The first detailed pose must preserve every camera and target coordinate within one centimetre.
+- `--network` adds an illustrative transfer model to the local interaction test. Each request waits 50 ms and its response uses a shared 10 Mbit/s queue in request-ready order. Sizes use gzip for text and file size for binary assets. This model excludes connection setup, browser prioritization, server load and packet loss. It does not simulate a phone CPU.
+- The regular fixed-camera report also records `navigableMs` from the preview's first paint opportunity. It uses full frame submission as a fallback for older builds. Use the interaction test to decide whether navigation meets the budget.
+
+### Updating the preview
+
+The static site serves the checked-in `preview/` directory. After changing the building, road, roof or tree surveys, their corrections or the places list, run `npm run build:preview` and `npm test`. Commit the updated tiles and index together. Each 2 km tile contains gzip-compressed JSON. Serve the bytes as ordinary binary files without assigning a gzip content encoding. The browser decompresses them with DecompressionStream.
+
+The preview uses surveyed outlines, simplified façades and trees, street labels, and the existing ground texture. It fetches the closest tile first, then visible neighbours one at a time, retaining up to six tiles. A missing or corrupt first tile or unsupported decoder leaves startup to the detailed scene. A stalled preview stops holding up the full data requests after 1.5 seconds. The two scenes share the camera and controls. The preview releases its geometry, materials and textures after the first detailed draw.
+
+See [progressive loading measurements](progressive.md) for the results and limitations.
