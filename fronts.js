@@ -11,7 +11,7 @@ export const TRADE = { R: 2, C: 3, G: 4, W: 5, H: 6, P: 7, B: 8, K: 9, L: 10, F:
 const LEFT = 16, RIGHT = 32; // the shop goes on into the bay before, the bay after
 let DATA = new Uint8Array(0);
 export const bayOf = (b, e, k) => (b.fr && b.fr[e] !== undefined ? DATA[b.fr[e] + k] : 0);
-export const frontAttr = (b, e, w) => { const o = b.fr && b.fr[e]; return o === undefined || !b.fr ? w : [o & 255, (o >> 8) & 255, o >> 16, w[3] + 8]; }; // the wall's place in the texture instead of its door cells
+export { frontAttr } from './geometry.mjs?v=1';
 
 // ---- the covered walks: post-war blocks whose upper floors stand on piers over the pavement
 const area = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; };
@@ -30,14 +30,16 @@ export function arcadePiers(b) { // x, y, direction, half width: square piers on
   const out = [], beams = []; for (const e of b.arc.E) { const tx = -e.ny, ty = e.nx, n = Math.max(1, Math.round((e.L - .6) / 4.6)); for (let k = 0; k <= n; k++) { const u = .3 + (e.L - .6) * k / n; out.push([e.a[0] + tx * u - e.nx * .3, e.a[1] + ty * u - e.ny * .3, Math.atan2(ty, tx)]); } beams.push([e.a[0] + tx * e.L / 2 - e.nx * .16, e.a[1] + ty * e.L / 2 - e.ny * .16, Math.atan2(ty, tx), e.L]); } return { piers: out, beams }; }
 
 // ---- which bay is a shop
-export function planFronts(ctx) { // ctx: list, shops, fronts { b, n }, walks (points of pedestrian streets), inside(x, y), gap(x, y), special(b) -> true when only licensed or mapped shops count
+export async function planFronts(ctx) { // ctx: list, shops, fronts { b, n }, walks (points of pedestrian streets), inside(x, y), gap(x, y), special(b) -> true when only licensed or mapped shops count
   const { list, inside, gap } = ctx, bytes = [], placed = [], hosts = new Set(), stat = { houses: 0, bays: 0, typical: 0, signs: 0, nowall: 0 };
   const signs = new Map(); for (const s of [...ctx.shops, ...ctx.fronts.n]) { let L = signs.get(s[4]); if (!L) signs.set(s[4], (L = [])); L.push(s); } const licensed = new Set(ctx.shops.map((s) => s[4]));
   const letters = new Map(ctx.fronts.b.map((r) => [r[0], r])), PG = new Set(), pk = (x, y) => Math.floor(x / 3) * 100003 + Math.floor(y / 3); for (const [x, y] of ctx.walks) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) PG.add(pk(x + i * 3, y + j * 3));
   const WK = new Map((ctx.fronts.w || []).map((r) => [r[0], r[1]])), works = []; // workshops of the register: an open shutter by day
   const KINDS = { food: 'RCI', market: 'GMI', hair: 'HP', shop: 'WJPKLFXB' }, ANY = 'WWWKLLBRCJPFGHSS';
   const SV = new Set(); for (const [x, y] of ctx.served) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) SV.add(pk(x + i * 3, y + j * 3)); // streets where streets_market.js and streets3d.js already set out goods and awnings
+  let processed = 0;
   for (const i of new Set([...signs.keys(), ...letters.keys(), ...WK.keys()])) {
+    if (++processed % 750 === 0) await ctx.yieldBatch();
     const b = list[i], S = signs.get(i) || [], rec = letters.get(i); if (!b || !b.pts || b.hidden || b.onRoad) continue; const all = (rec ? rec[1] : ''), market = rec && rec[2] === 2;
     if (b.flags % 2 === 1 && !licensed.has(i) && !market && all.length < 3 && !b.arc) continue; // pillars in the record outweigh one or two businesses that may be upstairs
     const drawn = b.style <= 5 || b.style === 7, base = !b.vols || b.vols[0] && (b.vols[0].pts === b.pts || b.arc) && b.vols[0].y0 === 0 && b.vols[0].sk == null, part = !base && drawn && !b.lm && !b.kind && b.vols.filter((v) => v.y0 < 1 && v.y1 > 2.6 && v.sk == null && v.pts.length <= 24 && (!v.variant || v.variant === 9)).sort((p, q) => Math.abs(area(q.pts)) - Math.abs(area(p.pts)))[0], can = drawn && (base || part) && !(b.listed && (b.listed.noshop || b.listed.vols)) && !b.lm; if (!S.length && !can) continue;
@@ -174,8 +176,10 @@ export const FRONT_MAIN = `
 const GATED = new Set(['hosp', 'mall', 'hotel', 'univ', 'event', 'office', 'clinic', 'old', 'dorm']);
 const tone = (g, c) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const k = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = k.r; a[i + 1] = k.g; a[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
 const inP = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
-export function planGates(list, inside, gap, green) { // before the houses' own doors are built, which leave these to us
-  const out = []; for (const b of list) { if (!b.pts || b.onRoad || b.hidden || b.listed || b.fr && b.kind !== 'mall') continue; const A = Math.abs(area(b.pts)), tower = b.style === 6 && b.h > 24; if (!(tower && A > 160) && !(GATED.has(b.kind) && A > (b.kind === 'office' || b.kind === 'clinic' ? 450 : 260) && b.h > 6)) continue;
+export async function planGates(list, inside, gap, green, yieldBatch) { // before the houses' own doors are built, which leave these to us
+  const out = []; for (const b of list) {
+    if (b.i % 2000 === 0) await yieldBatch();
+    if (!b.pts || b.onRoad || b.hidden || b.listed || b.fr && b.kind !== 'mall') continue; const A = Math.abs(area(b.pts)), tower = b.style === 6 && b.h > 24; if (!(tower && A > 160) && !(GATED.has(b.kind) && A > (b.kind === 'office' || b.kind === 'clinic' ? 450 : 260) && b.h > 6)) continue;
     let P = b.pts; if (b.vols) { let m = 0; P = null; for (const v of b.vols) { const s = v.y0 < 1 && v.y1 > 2.4 ? Math.abs(area(v.pts)) : 0; if (s > m) { m = s; P = v.pts; } } if (!P) continue; }
     const cc = area(P) < 0 ? -1 : 1, d0 = b.doors && b.doors[0]; let door = null; if (d0) { const a = b.pts[d0.e], c = b.pts[(d0.e + 1) % b.pts.length]; if (a && c) { const L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = nCells(b.style, L), t = (Math.min(n - 1, d0.c) + .5) / n; door = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t]; } }
     let best = null; for (let e = 0; e < P.length; e++) { const a = P[e], c = P[(e + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 3.2) continue; const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, nx = uy * cc, ny = -ux * cc; let u = L / 2; if (door && P === b.pts && e === d0.e) u = (door[0] - a[0]) * ux + (door[1] - a[1]) * uy; else if (door) u = Math.max(Math.min(2.6, L / 2), Math.min(L - Math.min(2.6, L / 2), (door[0] - a[0]) * ux + (door[1] - a[1]) * uy));

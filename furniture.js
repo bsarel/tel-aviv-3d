@@ -3,7 +3,7 @@
 // What no record covers (bollards, most litter bins, utility boxes, name-sign poles) follows a rule, see furniture notes in README.
 // Lamps are placed when the page loads because the light on the ground needs them; everything else is worked out one
 // 48 m cell at a time, only where the viewer is.
-import { LampSum, POOL } from './night.js?v=5';
+import { LampSum, POOL } from './night.js?v=6';
 import { level } from './level.js?v=5';
 import * as THREE from 'three';
 import { KITS, PLAY } from './furniture-kits.js?v=3';

@@ -6,7 +6,7 @@ import { createMarkets } from './streets_market.js?v=1';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const h = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7 + 7.3) * 43758.5453; return s - Math.floor(s); };
 
-export function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap, inside, railGap, trees(x, y, r), cls(x, y), line }
+export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap, inside, railGap, trees(x, y, r), cls(x, y), line }
   const D = ctx.data, log = {}, groups = []; const C = (c) => new THREE.Color(c);
   // a bucket of boxes, slopes and panels with their own colours, drawn as one mesh
   class Bin { constructor(reach = 900) { this.p = []; this.n = []; this.c = []; this.g = []; this.reach = reach; }
@@ -40,6 +40,7 @@ export function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap
       const g = new THREE.PlaneGeometry(2.6, 0.8), m = new THREE.Mesh(g, mat); m.position.set(x + c * 1.55, Z + 2.12, -(y + sn * 1.55)); m.rotation.y = a; m.raycast = () => {}; ctx.world.add(m); groups.push([m, 260]); });
     B.done(); log.tram = (log.tram || 0) + 1; }
 
+  await ctx.yieldBatch();
   // ---- the ways down to the underground stops: granite walls with green glass on them, stairs, and a leaning white ribbed portal
   for (const [x0, y0] of D.entr) { let best = null; const q = ctx.line(x0, y0, 60); const base = q ? Math.atan2(q.dy, q.dx) : 0; for (const [len, wid] of [[12, 5.4], [9, 4.4], [7.5, 3.6]]) { for (let k = 0; k < 40 && !best; k++) { const a = base + [0, Math.PI, Math.PI / 2, -Math.PI / 2][k % 4], r = Math.floor(k / 4) * 1.3, t = k * 2.4, x = x0 + Math.cos(t) * r, y = y0 + Math.sin(t) * r; if (free(x, y, a, len + 1.6, wid + 0.8, 0.6) && ctx.trees(x, y, len / 2).every((q) => Math.hypot(q[0] - x, q[1] - y) > wid / 2 + 0.4)) best = [x, y, a, len, wid]; } if (best) break; }
     if (!best) { log.entranceSkipped = (log.entranceSkipped || 0) + 1; continue; } const [x, y, a, len, wid] = best, B = new Bin(700), c = Math.cos(a), s = Math.sin(a), at = (u, v) => [x + c * u - s * v, y + s * u + c * v], gr = C(0x9b9c9b);
@@ -48,6 +49,7 @@ export function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap
     const P = (u, v, z) => { const [px, py] = at(u, v); return [px, z, -py]; }, wh = C(0xe9e8e2), W = wid / 2 + 0.17; for (let i = 0; i < 12; i++) { const v0 = -W + i * 2 * W / 12, v1 = v0 + 2 * W / 12 * 0.72, u0 = -len / 2 + 0.2, u1 = u0 + 3.1; B.quad(P(u0, v0, 0.62), P(u0, v1, 0.62), P(u1, v1, 3.3), P(u1, v0, 3.3), wh); B.quad(P(u0 + 0.2, v0, 0.55), P(u1 + 0.2, v0, 3.2), P(u1, v0, 3.3), P(u0, v0, 0.62), wh); } B.box(...at(-len / 2 + 3.3, 0), 3.14, 3.34, 0.5, wid + 0.4, a, wh); for (const sd of [1, -1]) { B.quad(P(-len / 2 + 0.2, sd * W, 0.5), P(-len / 2 + 0.75, sd * W, 0.5), P(-len / 2 + 3.6, sd * W, 3.2), P(-len / 2 + 3.1, sd * W, 3.3), wh); }
     const [tx, ty] = at(len / 2 + 0.2, wid / 2 + 0.1); B.box(tx, ty, 0, 3.4, 0.5, 0.22, a, 0x22315a); B.box(tx, ty, 2.5, 3.1, 0.52, 0.24, a, 0xd23a35); B.done(); log.entrances = (log.entrances || 0) + 1; }
 
+  await ctx.yieldBatch();
   // ---- fences: printed or white hoardings round private sites, grey corrugated sheet round the light-rail works
   function fence(B, x, y, a, len, kind, id) { if (!free(x, y, a, len, 0.3, 0.35)) return 0; const grey = kind === 'g', col = kind === 'e' ? C(0x2f7a55) : grey ? C(0x9aa0a3) : C([0xdedcd5, 0xe4e2dc, 0xcfd3d2, 0x3f5a4a, 0xd9dcdc][Math.floor(h(id) * 5)]); if (grey) for (let k = 0; k < 6; k++) B.box(x + Math.cos(a) * ((k + 0.5) / 6 - 0.5) * len, y + Math.sin(a) * ((k + 0.5) / 6 - 0.5) * len, 0.08, 2.05, len / 6 * 0.98, k % 2 ? 0.05 : 0.11, a, C(0x9aa0a3).multiplyScalar(k % 2 ? 0.8 : 1)); else B.box(x, y, 0.06, 2.25, len, 0.06, a, col); B.box(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2, 0, 2.15, 0.09, 0.12, a, 0x6c6f70); return 1; }
   { const by = new Map(); for (const [k, f] of D.fence) { const p = pairs(f), key = Math.floor(p[0][0] / 700) + '_' + Math.floor(p[0][1] / 700); let B = by.get(key); if (!B) by.set(key, (B = new Bin(900))); if (k !== 'e' && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) > 0.5) p.push(p[0]); walk(p, 2.4, (x, y, a) => { log.fence = (log.fence || 0) + fence(B, x, y, a, 2.4, k, p[0][0]); }); } for (const B of by.values()) B.done(); }
@@ -58,6 +60,7 @@ export function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap
   { const B = new Bin(1100), slab = C(0xb9b6ae); for (const r of named('אלנבי', ['pedestrian'])) { const L = walk(r.pts, 3, (x, y, a, s) => { const nx = -Math.sin(a), ny = Math.cos(a); if (ctx.gap(x, y) < 1.5 || ctx.inside(x, y)) return; B.box(x, y, 0.02, 0.12, 3.02, 5.6, a, C(slab).multiplyScalar(0.94 + 0.1 * h(x))); for (const g of [-2.12, -0.72, 0.72, 2.12]) B.box(x + nx * g, y + ny * g, 0.121, 0.127, 3.02, 0.13, a, 0x3c3b39);
         for (const sd of [1, -1]) { let o = 4.9; while (o > 3.1 && (!free(x + nx * o * sd, y + ny * o * sd, a, 3, 1.2, 0.5) || [1, 1.7, 2.4].some((q) => ctx.inside(x + nx * (o + q) * sd, y + ny * (o + q) * sd)))) o -= 0.3; if (o > 3.1 && !open(x, y)) { log.allenby = (log.allenby || 0) + fence(B, x + nx * o * sd, y + ny * o * sd, a, 3, 'g', 1); if (h(x, sd) > 0.62 && o > 4) { const q = 3.5, w = 0.7 + h(y) * 0.6; B.box(x + nx * q * sd, y + ny * q * sd, 0, 0.1 + 0.35 * h(x, 3), 1.4 + h(x, 4), w, a + h(y, 5) - 0.5, [0xa6825a, 0x9c9789, 0xb08d63][Math.floor(h(x, 6) * 3)], 0.12); } } } }); } B.done(); }
 
+  await ctx.yieldBatch();
   // ---- the Carmel Market: two rows of stalls under a patchwork of canopies, a lane between them
   const FRUIT = [0xd9772a, 0xb8322a, 0x6f9a3a, 0xd9b23a, 0x7a2f4a, 0x9bb84a, 0xe0a04a, 0x8a3a2a, 0x4f7a34], CLOTH = [0x3a5a9a, 0xb23a48, 0xd9d2c4, 0x2e2e34, 0xd98a3a, 0x3f8a7a, 0xc85a8a], TARP = [0xd9d8d2, 0xcfcdc4, 0xe6e4dc, 0xb9b8b1, 0x3f6fa8, 0xc7c9c8, 0xa83a34, 0xd2d0c8];
   // round fruit, drawn as instances and only close by
@@ -80,6 +83,7 @@ export function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcls, gap
 
   // ---- Jaffa flea market: the shade sails the aerial shows over the lane
   { const B = new Bin(600); for (const [x, y, l, w] of [[-3485.5, -3648.3, 9, 7.6], [-3475.5, -3648.3, 9, 7.6], [-3454, -3648.6, 9.2, 7]]) { B.box(x, y, 5.6, 5.64, l, w, 0, 0xc9bca4, 0.5, 0.5); } B.done(); log.sails = 3; }
+  await ctx.yieldBatch();
   // ---- HaMesila Park: the rails of the Jaffa to Jerusalem railway, kept flush in the path
   { const B = new Bin(500); for (const f of D.old) walk(pairs(f), 2, (x, y, a) => { if (ctx.gap(x, y) < 0.3 || ctx.inside(x, y)) return; for (const g of [-0.52, 0.52]) B.box(x - Math.sin(a) * g, y + Math.cos(a) * g, 0.02, 0.045, 2.03, 0.075, a, 0x57493f); }); B.done(false); }
 

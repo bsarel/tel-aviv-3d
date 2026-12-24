@@ -3,7 +3,7 @@
 // trees). Also the tiled hip roof laid on the real outline of a house, with an edge of its own thickness.
 import * as THREE from 'three';
 import { offsetRing } from './towers.js?v=3';
-import { bayOf } from './fronts.js?v=3';
+import { bayOf } from './fronts.js?v=4';
 
 const fr = (x) => x - Math.floor(x), hs = (i, k = 0) => fr(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const area = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; }, ccw = (p) => (area(p) < 0 ? p.slice().reverse() : p);

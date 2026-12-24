@@ -1,0 +1,19 @@
+export const fr = (x) => x - Math.floor(x), hs = (i, k = 0) => fr(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pick = (L, r) => L[Math.min(L.length - 1, Math.floor(r * L.length))];
+export const area = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length]; s += a[0] * c[1] - c[0] * a[1]; } return s / 2; };
+export const inPoly = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+export const edgeD = (x, y, p) => { let m = 1e9; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length], dx = c[0] - a[0], dy = c[1] - a[1], t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1e-9), 0, 1); m = Math.min(m, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t)); } return m; };
+export function boxOf(p) { // the rectangle along the longest walls: centre, half sizes, direction of the long side, how much of it is filled
+  let sx = 0, sy = 0; for (let i = 0; i < p.length; i++) { const a = p[i], c = p[(i + 1) % p.length], dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy), t = Math.atan2(dy, dx) * 4; sx += Math.cos(t) * l; sy += Math.sin(t) * l; }
+  let t = Math.atan2(sy, sx) / 4, ux = Math.cos(t), uy = Math.sin(t), a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const [x, y] of p) { const a = x * ux + y * uy, b = -x * uy + y * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+  const cx = (a0 + a1) / 2, cy = (b0 + b1) / 2, o = { x: cx * ux - cy * uy, y: cx * uy + cy * ux, hu: (a1 - a0) / 2, hv: (b1 - b0) / 2, ux, uy }; if (o.hv > o.hu) { [o.hu, o.hv] = [o.hv, o.hu]; [o.ux, o.uy] = [-uy, ux]; } o.fill = Math.abs(area(p)) / (4 * o.hu * o.hv || 1); return o; }
+
+// ---- roof water heaters and stair houses of homes: rows, clusters or odd ones, never the same set in the same place
+export function homeRoofs(spots) {
+  const heaters = [], rooms = [];
+  for (const s of spots) { const { b, h, A } = s; if (b.nohome) continue; const P = b.pts, o = b.box || (b.box = boxOf(P)), r = (k) => hs(b.i, k + 300), F = Math.max(1, b.floors), young = b.style === 5, field = b.split ? b.split.ring : b.top ? b.top.ring : P; if (b.top) continue;
+    const at = (u, v) => [o.x + u * o.ux - v * o.uy, o.y + u * o.uy + v * o.ux], ok = (x, y, d) => inPoly(x, y, field) && edgeD(x, y, field) > d, room = F >= 3 && A > 110, ru = (r(1) - .5) * o.hu * .9, rv = (r(2) - .5) * o.hv * .7, sz = 2.3 + r(3) * 1.5; let R = null;
+    if (room) for (const [u, v] of [[ru, rv], [ru * .5, 0], [0, 0], [o.hu * .4, 0], [-o.hu * .4, 0]]) { const [x, y] = at(u, v); if (ok(x, y, sz * .7)) { R = [u, v]; rooms.push([x, h, y, sz, Math.atan2(o.uy, o.ux), 2.1 + r(4) * .7]); break; } }
+    const k = Math.min(9, Math.max(1, Math.round(F * A / (young ? 420 : 170) * (.6 + .7 * r(5))))), mode = r(6), yaw = (r(7) - .5) * .7; let put = 0;
+    for (let j = 0, t = 0; put < k && t < k * 4; t++, j++) { let u, v; if (mode < .45) { const row = Math.ceil(k / (k > 4 ? 2 : 1)); u = (j % row - (row - 1) / 2) * 2.3 + (r(8) - .5) * o.hu * .8; v = (Math.floor(j / row) - .3) * 2.7 + (r(9) - .5) * o.hv * .8; } else if (mode < .75 && R) { const a = j * 1.9 + r(10) * 6; u = R[0] + Math.cos(a) * (sz + 1 + .5 * j); v = R[1] + Math.sin(a) * (sz + 1 + .3 * j); } else { u = (hs(b.i, j * 3 + 311) - .5) * 2 * (o.hu - 1); v = (hs(b.i, j * 3 + 312) - .5) * 2 * (o.hv - 1); }
+      if (R && Math.abs(u - R[0]) < sz * .5 + 1.1 && Math.abs(v - R[1]) < sz * .6 + 1.2) continue; const [x, y] = at(u, v); if (!ok(x, y, 1)) continue; heaters.push([x, h, y, yaw]); (b.hot || (b.hot = [])).push([x, y]); put++; } }
+  return { heaters, rooms }; }

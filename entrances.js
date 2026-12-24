@@ -32,12 +32,7 @@ export async function readEntrances(buf, js, list, streets) {
   return { plots, doors, barriers: js.barriers, ramps: js.ramps };
 }
 // what the wall builder asks for: door cells + 1 on edge i, and the kind of wall (1 with a door, 2 part of a curve)
-export function wallDoors(b, i, curved, up) { const r = [0, 0, 0, curved ? 2 : 0]; let n = 0; if (b.doors) for (const d of b.doors) if ((up ? d.e0 : d.e) === i) { if (n < 3) r[n++] = (up ? d.c0 : d.c) + 1; r[3] = curved ? 2 : 1; } if (b.listed && b.listed.plain && b.listed.plain.includes(i)) r[3] = b.listed.noshop ? 4 : 3; return r; }
-export function curvedEdges(P) { // edges that approximate a round corner: at least three short ones in a row, turning the same way a little each time
-  const n = P.length, L = [], A = []; for (let i = 0; i < n; i++) { const a = P[i], c = P[(i + 1) % n]; L.push(Math.hypot(c[0] - a[0], c[1] - a[1])); A.push(Math.atan2(c[1] - a[1], c[0] - a[0])); }
-  const turn = (i) => { let d = A[(i + 1) % n] - A[i]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }, out = new Set();
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n, k = (i + 2) % n; if (L[i] > 3.4 || L[j] > 3.4 || L[k] > 3.4 || L[j] < 0.25) continue; const t1 = turn(i), t2 = turn(j); if (t1 > 0.06 && t2 > 0.06 && t1 < 0.75 && t2 < 0.75) { out.add(i); out.add(j); out.add(k); } }
-  return out; }
+export { wallDoors, curvedEdges } from './geometry.mjs?v=1';
 export const isOpenGround = (b, hasShop) => b.flags % 2 === 1 && !hasShop && !b.vols && !b.lm && b.floors >= 2 && b.h > 5.2 && b.style <= 5; // pillars in the record and no registered shop on the ground floor
 
 const wallAt = (b, d) => { const P = b.arc ? b.arc.ring : b.pts, a = P[d.e], c = P[(d.e + 1) % P.length]; if (!a) return null; const L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, tx = (c[0] - a[0]) / L, ty = (c[1] - a[1]) / L, n = nCells(b.style, L), cu = L / n, u = Math.min(n - 1, d.c) * cu + cu / 2; return { x: a[0] + tx * u, y: a[1] + ty * u, tx, ty, nx: ty, ny: -tx, cu, L, u, a }; };

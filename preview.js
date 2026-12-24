@@ -269,9 +269,11 @@ function onInput() {
 export async function tick() {
   if (globalThis.scheduler?.postTask) await scheduler.postTask(() => {}, { priority: 'background' });
   else await new Promise(resolve => setTimeout(resolve, 0));
-  const deadline = performance.now() + 250;
-  while (active && performance.now() < Math.min(deadline, lastInput + 150)) {
-    await new Promise(resolve => setTimeout(resolve, 30));
+  // Leave time for two display frames after a gesture. Idle worker
+  // responses no longer need to wait for a long quiet period.
+  const deadline = performance.now() + 50;
+  while (active && performance.now() < Math.min(deadline, lastInput + 34)) {
+    await new Promise(resolve => setTimeout(resolve, 8));
   }
 }
 
