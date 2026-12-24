@@ -531,6 +531,39 @@ const STRIP_MAT = {
   kerbD: [0x55534f, 0.122], tact: [0xc9b063, 0.123], tramBed: [0x8d8a83, 0.1], arrow: [0xf0f0ea, 0.171], yell: [0xe0a92a, 0.172], stoneLane: [0x74726e, 0.1305], blvA: [0x8a7f70, 0.1], blvR: [0xa9796a, 0.1],
 };
 const STRIP_SURF = { sidewalk: SURF.pavers, walk: SURF.pavers, plazaWalk: SURF.slabs, cycle: SURF.redway, asphalt: SURF.asphalt, motorway: SURF.asphalt, ballast: SURF.gravel, mark: SURF.paint, zebra: SURF.paint, kerb: SURF.kerb, kerbD: SURF.kerb, tact: SURF.kerb, tramBed: SURF.slabs, arrow: SURF.paint, yell: SURF.paint, stoneLane: SURF.pavers, blvA: SURF.asphalt, blvR: SURF.pavers };
+// Group large, opaque marking layers by neighbourhood. Keep pickable
+// ribbons in their original order where streets and pavements overlap.
+function streetTiles(mesh) {
+  const g = mesh.geometry, p = g.attributes.position, indices = g.index.array;
+  // Below 100k triangles, keep a single draw call.
+  if (indices.length < 300000 || mesh.material.transparent || g.attributes.rid) return [mesh];
+  const bins = new Map(), vertex = new THREE.Vector3();
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i];
+    const key = Math.floor(p.getX(a) / 1800) * 100003 + Math.floor(p.getZ(a) / 1800);
+    let bin = bins.get(key);
+    if (!bin) bins.set(key, bin = { ids: [], box: new THREE.Box3() });
+    // A triangle crossing the cell boundary belongs to a single batch.
+    // Include all three vertices in its bounds to avoid clipping long roads.
+    for (let j = i; j < i + 3; j++) {
+      bin.ids.push(indices[j]);
+      bin.box.expandByPoint(vertex.fromBufferAttribute(p, indices[j]));
+    }
+  }
+  const tiles = [];
+  for (const { ids, box } of bins.values()) {
+    const part = new THREE.BufferGeometry();
+    for (const name in g.attributes) part.setAttribute(name, g.attributes[name]);
+    part.setIndex(ids);
+    part.boundingBox = box;
+    part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    // Keep the original mesh's lower beach child exactly once.
+    const tile = tiles.length ? mesh.clone(false) : mesh;
+    tile.geometry = part;
+    tiles.push(tile);
+  }
+  return tiles;
+}
 const roadMeshes = []; BR.split(strips); ST.finish(); // what lies on a bridge, a ramp or the floor of the channel leaves the flat layers
 for (const k in BR.up) { const [c, sf] = k === 'kerbK' ? [0xb4b1a9, SURF.kerb] : k === 'bike' ? [0x4a5a50, SURF.redway] : [STRIP_MAT[k][0], STRIP_SURF[k]], m = BR.raise(k, () => surface(new Lit({ color: c, side: THREE.DoubleSide }), sf)); if (m) world.add(m); }
 for (const [k, S] of Object.entries(strips)) {
@@ -542,8 +575,11 @@ for (const [k, S] of Object.entries(strips)) {
   g.setIndex(S.n > 65535 ? new THREE.Uint32BufferAttribute(S.idx, 1) : new THREE.Uint16BufferAttribute(S.idx, 1));
   const [color, y] = STRIP_MAT[k];
   const mat = surface(new Lit({ color, side: THREE.DoubleSide, transparent: k === 'tunnel', opacity: k === 'tunnel' ? 0.55 : 1 }), STRIP_SURF[k]);
-  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.kind = S.rid.length === S.n ? 'road' : 'deco'; flatLayer(m, y); world.add(m);
-  if (m.userData.kind === 'road') roadMeshes.push(m);
+  const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.kind = S.rid.length === S.n ? 'road' : 'deco'; flatLayer(m, y);
+  for (const tile of streetTiles(m)) {
+    world.add(tile);
+    if (tile.userData.kind === 'road') roadMeshes.push(tile);
+  }
 }
 setLoad('Raising buildings…', 0.55); await tick();
 
@@ -1477,8 +1513,21 @@ const freeSpot = (x, y, gapRoad, gapTree) => !inFootprint(x, y) && !groundKind(x
 const stopPoleGeo = mergeGeometries([colored(boxAt(0.07, 3.3, 0.07), 0x8b9094), colored(boxAt(0.62, 0.62, 0.05, 0, 2.75), 0x1f6fb4), colored(boxAt(0.4, 0.2, 0.06, 0, 3.0), 0xffffff), colored(boxAt(0.5, 0.75, 0.05, 0, 1.9), 0xf2e38a)]); // a stop without a shelter: the pole, the flag and the timetable
 const noShelter = new Set(D.furnInfo.poles), poleStops = shownStops.filter((p) => noShelter.has(p.code)).map((p) => { const c = Math.cos(p.rot), sn = Math.sin(p.rot); p.poleOnly = true; return { ...p, x: p.x + 0.55 * sn, y: p.y - 0.55 * c }; }); // OpenStreetMap: shelter=no
 for (const st of busStops) { if (!st.hidden) continue; let q = null; for (let r = 0; r <= 9 && !q; r += 0.75) for (let k = 0; k < 12 && !q; k++) { const x = st.x + Math.cos(k * 0.5236) * r, y = st.y + Math.sin(k * 0.5236) * r; if (roadGap(x, y) < 1.6 && freeSpot(x, y, 0.4, 0.5)) q = [x, y]; } if (q) { const p = { ...st, x: q[0], y: q[1] }; p.rot = stopRot(p); p.found = true; poleStops.push(p); } } // no room for a shelter there: a pole still fits
-const poleMesh = instanced(poleStops, stopPoleGeo, furnMat, 'busstop', (p) => p.rot);
-const stopMesh = instanced(shownStops.filter((p) => !p.poleOnly), shelterGeo, furnMat, 'busstop', (p) => p.rot);
+// Keep each batch small enough for Three.js to cull it separately in
+// both the camera and the shadow pass. The instance ID is local to its batch.
+function streetBatches(list, geo, kind) {
+  const cells = new Map();
+  for (const p of list) {
+    const key = Math.floor(p.x / 1200) * 100003 + Math.floor(p.y / 1200);
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(p);
+  }
+  return Array.from(cells.values(), group => instanced(group, geo, furnMat, kind, p => p.rot));
+}
+const stopMeshes = [
+  ...streetBatches(poleStops, stopPoleGeo, 'busstop'),
+  ...streetBatches(shownStops.filter(p => !p.poleOnly), shelterGeo, 'busstop'),
+];
 
 // traffic lights are mapped on the road centreline: stand a pole on each curb instead, facing the traffic
 const signalPoles = [];
@@ -1488,7 +1537,7 @@ for (const p of byK(['traffic_signals'])) {
     do { const d = w / 2 + 0.9 + k * 0.6; x = p.x + nx * d * sd; y = p.y + ny * d * sd; k++; } while ((roadGap(x, y) < 0.5 || !ST.clear(x, y, 0.4)) && k < 16);
     if (freeSpot(x, y, 0.5, 0.7)) signalPoles.push({ x, y, rot: p.a + (sd > 0 ? Math.PI / 2 : -Math.PI / 2) }); }
 }
-instanced(signalPoles, signalGeo, furnMat, 'signal', (p) => p.rot);
+streetBatches(signalPoles, signalGeo, 'signal');
 const benches = byK(['bench']).filter((p) => freeSpot(p.x, p.y, 0.6, 0.6)), bikeDocks = byK(['bicycle_rental']).filter((p) => freeSpot(p.x, p.y, 1.2, 0.8) && !inFootprint(p.x + 1.6, p.y) && !inFootprint(p.x - 1.6, p.y));
 // benches are drawn by furniture.js; the green Tel-O-Fun docks were taken off the streets after August 2020
 const poiMesh = instanced(byK(['cafe', 'restaurant', 'bar', 'fast_food']), poiGeo, furnMat, 'poi'); poiMesh.visible = false;
@@ -1496,7 +1545,36 @@ const poiMesh = instanced(byK(['cafe', 'restaurant', 'bar', 'fast_food']), poiGe
 // street lamps: glow sprites along streets, lit at dusk and night
 const furnCtx = { ped: (r) => rcls(r) === 'pedestrian' && r.w >= 3 && !(r.flags & 6), world, Lit, lowq: LOWQ, data: parseFurniture(D.furn), info: D.furnInfo, agrid, ACELL, fgrid, BCELL, roads: R.list, street: (r) => STREET.has(rcls(r)), lit: (r) => DRIVE.has(rcls(r)) && rcls(r) !== 'service' && !(r.flags & 4), streets: M.streets, streetsEn: M.streetsEn, signals: signalPoles, stops: shownStops, crossings: byK(['crossing']), areas: D.areas, onGreen, inFootprint, roadGap, groundKind: (x, y) => groundKind(x, y) || (ST.clear(x, y, 0.2) && !BR.lane(x, y) ? null : 'lane'), railGap, treeNear, inShelter }; // nothing stands in a measured parking lane
 furnCtx.dropTrees = (x, y, r) => { let n = 0; const cx = Math.floor(x / TCELL), cy = Math.floor(y / TCELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const tr of tgrid.get((cx + i) * 100003 + cy + j) || []) if (tr[7] && Math.hypot(tr[0] - x, tr[1] - y) < r) { tr[7] = tr[8] = 0; tr[4] = 0; if (tr[5]) { tr[5].setMatrixAt(tr[6], zeroM); tr[5].instanceMatrix.needsUpdate = true; } n++; } return n; };
-const LAMPS = furnCtx.lamps = placeLamps(furnCtx), lampPos = LAMPS.pos, lampList = LAMPS.list; addLamps(LAMPS, (x, y) => !inFootprint(x, y) && roadGap(x, y) > 0.6 && groundKind(x, y) !== 'water'); BR.masts(LAMPS, 2, (x, y, deck) => !inFootprint(x, y) && !inShelter(x, y, 0.3) && roadGap(x, y) > 0.32 && (deck || groundKind(x, y) !== 'water') && railGap(x, y) > 1.6); lampList.forEach((l, i) => { const q = signalPoles.find((p) => Math.hypot(p.x - l[0], p.y - l[1]) < 0.9); if (q) for (let k = 0; k < 12; k++) { const x = q.x + Math.cos(k * 0.5236) * 1.3, y = q.y + Math.sin(k * 0.5236) * 1.3; if (roadGap(x, y) > 0.45 && !inFootprint(x, y) && !inShelter(x, y, 0.3) && !signalPoles.some((p) => Math.hypot(p.x - x, p.y - y) < 1)) { lampPos[i * 3] += x - l[0]; lampPos[i * 3 + 2] -= y - l[1]; l[0] = x; l[1] = y; break; } } }); // a lamp beside the signal, not in it // every pole of the municipal register: glow positions, and [x, y, rotation, type, heads, height] of each post
+const LAMPS = furnCtx.lamps = placeLamps(furnCtx), lampPos = LAMPS.pos, lampList = LAMPS.list;
+addLamps(LAMPS, (x, y) => !inFootprint(x, y) && roadGap(x, y) > 0.6 && groundKind(x, y) !== 'water');
+BR.masts(LAMPS, 2, (x, y, deck) => !inFootprint(x, y) && !inShelter(x, y, 0.3) && roadGap(x, y) > 0.32 && (deck || groundKind(x, y) !== 'water') && railGap(x, y) > 1.6);
+// Index each signal in every 8 m cell touched by its 1 m clearance.
+// Keep insertion order so overlapping signals still move a lamp relative to the same pole.
+{
+  const cells = new Map();
+  for (const p of signalPoles) {
+    for (let i = Math.floor((p.x - 1) / 8); i <= Math.floor((p.x + 1) / 8); i++) {
+      for (let j = Math.floor((p.y - 1) / 8); j <= Math.floor((p.y + 1) / 8); j++) {
+        const key = i * 100003 + j;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(p);
+      }
+    }
+  }
+  const signalAt = (x, y, radius) => cells.get(Math.floor(x / 8) * 100003 + Math.floor(y / 8))
+    ?.find(p => Math.hypot(p.x - x, p.y - y) < radius);
+  lampList.forEach((l, i) => {
+    const q = signalAt(l[0], l[1], 0.9);
+    if (!q) return;
+    for (let k = 0; k < 12; k++) {
+      const x = q.x + Math.cos(k * 0.5236) * 1.3, y = q.y + Math.sin(k * 0.5236) * 1.3;
+      if (roadGap(x, y) > 0.45 && !inFootprint(x, y) && !inShelter(x, y, 0.3) && !signalAt(x, y, 1)) {
+        lampPos[i * 3] += x - l[0]; lampPos[i * 3 + 2] -= y - l[1]; l[0] = x; l[1] = y;
+        break;
+      }
+    }
+  });
+}
 for (let i = 0, p = BLOOM_OUT, n = p.length; BLOOM && i < n; i++) { const a = p[i], b = p[(i + 1) % n], c = [-3015, -3960], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = 5; s < L; s += 24) { const x = a[0] + (b[0] - a[0]) * s / L, y = a[1] + (b[1] - a[1]) * s / L, r = Math.hypot(x - c[0], y - c[1]); lampPos.push(x - (x - c[0]) / r * 1.5, 5.6, -(y - (y - c[1]) / r * 1.5)); LAMPS.size.push(6); } } // Bloomfield: lights under the edge of the shell, every evening; no match nights, the site has no fixture list
 const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,236,190,1)'); g.addColorStop(0.25, 'rgba(255,200,120,.55)'); g.addColorStop(1, 'rgba(255,170,80,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 const lampGeo = new THREE.BufferGeometry(); lampGeo.setAttribute('position', new THREE.Float32BufferAttribute(lampPos, 3));
@@ -2534,13 +2612,13 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   ray.setFromCamera(mouse, camera);
   { const px = e.clientX - rc.left, py = e.clientY - rc.top; for (let i = lblRects.length - 1; i >= 0; i--) { const [x0, y0, x1, y1, sl] = lblRects[i]; if (px >= x0 - 3 && px <= x1 + 3 && py >= y0 - 3 && py <= y1 + 3) { startFollow(sl.r, sl.s); return; } } }
   const near = [...tiles.values()].filter((t) => t.meshes.length || t.treeMeshes.length);
-  const targets = [...opMeshes.values(), ...tramMeshes, ...TRN.meshes(), stopMesh, poleMesh, ...near.flatMap((t) => t.meshes), ...near.flatMap((t) => t.treeMeshes.filter((m) => m.visible)), ...roadMeshes];
+  const targets = [...opMeshes.values(), ...tramMeshes, ...TRN.meshes(), ...stopMeshes, ...near.flatMap((t) => t.meshes), ...near.flatMap((t) => t.treeMeshes.filter((m) => m.visible)), ...roadMeshes];
   const hit = ray.intersectObjects(targets, false)[0];
   if (!hit) { stopFollow(); return show(''); }
   const k = hit.object.userData.kind;
   if (k !== 'bus') stopFollow();
   if (k === 'busstop') {
-    const st = shownStops[hit.instanceId]; const ti = TR_BY_CODE.get(Number(st.code));
+    const st = hit.object.userData.list[hit.instanceId]; const ti = TR_BY_CODE.get(Number(st.code));
     if (ti != null) showStop(ti, false); else openPanel(() => `<div class="t" dir="auto">${esc(st.name || t('busStop'))}</div>${st.code ? row(t('stopCode'), st.code) : ''}${st.addr ? row(t('address'), esc(st.addr)) : ''}`);
   } else if (k === 'bus') {
     const sl = busSlots[hit.object.userData.slots[hit.instanceId]]; if (!sl) return show('');
@@ -3134,14 +3212,15 @@ const frameLoop = (now) => {
   if (PH.on) photoTick();
   runClock(dt); frameDt = dt;
   updateBuses(); followTick(); if (frame % 2 === 0) updateLabels(); if (frame % 90 === 0) writeHash(); uiTick(dt, now);
-  // shadows and trees follow the view
+  // Start with the same culling and tree detail as a settled view.
+  const updateTrees = frame === 1 || frame % 10 === 0;
   const camDist = camera.position.distanceTo(controls.target);
   const span = Math.min(2200, Math.max(cockpitOn ? 190 : 140, camDist * 1.1)); // close up, the shadow map covers less ground and draws crisper edges
   sun.position.copy(controls.target).addScaledVector(SUN_DIR, 3000); sun.target.position.copy(controls.target);
   const sc = sun.shadow.camera; if (sc.right !== span) { sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
-  if (frame % 5 === 0) for (const m of chunks) { const b = m.boundingSphere; m.visible = !m.userData.off && camera.position.distanceTo(b.center) - b.radius < m.userData.reach; }
+  if (frame === 1 || frame % 5 === 0) for (const m of chunks) { const b = m.boundingSphere; m.visible = !m.userData.off && camera.position.distanceTo(b.center) - b.radius < m.userData.reach; }
   if (frame % 15 === 0) updateToast();
-  if (frame % 10 === 0) {
+  if (updateTrees) {
     const reach = Math.max(1100, camDist * 1.3);
     for (const t of tiles.values()) {
       const d = Math.hypot(t.cx - controls.target.x, t.cy + controls.target.z);
@@ -3153,7 +3232,7 @@ const frameLoop = (now) => {
   // frames running slow: draw at a lower resolution; room to spare: raise it again
   fpsAcc += dt; if (++fpsN >= 40) { const avg = fpsAcc / fpsN; fpsAcc = fpsN = 0;
     if (!document.hidden) { const want = avg > 0.024 ? Math.max(LOWQ ? 0.8 : 1, prNow - 0.15) : avg < 0.0175 ? Math.min(PR_MAX, prNow + 0.1) : prNow; if (want !== prNow) { prNow = want; renderer.setPixelRatio(prNow); } } }
-  if (frame % 10 === 0) { const cx = camera.position.x, cy = -camera.position.z, ch = camera.position.y; for (const t of tiles.values()) { const T0 = t.treeMeshes[0]; if (!T0) continue; const s = T0.boundingSphere.center, d = Math.hypot(s.x - cx, -s.z - cy, ch), k = LOWQ ? (d < 500 ? 1 : d < 1000 ? 0.5 : 0.22) : d < 700 ? 1 : d < 900 ? 0.99 : d < 1500 ? 0.6 : d < 2600 ? 0.34 : 0.2; if (t.treeK === k) continue; t.treeK = k; for (const m of t.treeMeshes) { m.count = Math.ceil(m.userData.list.length * k); m.geometry = (k === 1 && !LOWQ && d < 700 ? FAR : FAR_ROUGH)[m.userData.shape]; } } }
+  if (updateTrees) { const cx = camera.position.x, cy = -camera.position.z, ch = camera.position.y; for (const t of tiles.values()) { const T0 = t.treeMeshes[0]; if (!T0) continue; const s = T0.boundingSphere.center, d = Math.hypot(s.x - cx, -s.z - cy, ch), k = LOWQ ? (d < 500 ? 1 : d < 1000 ? 0.5 : 0.22) : d < 700 ? 1 : d < 900 ? 0.99 : d < 1500 ? 0.6 : d < 2600 ? 0.34 : 0.2; if (t.treeK === k) continue; t.treeK = k; for (const m of t.treeMeshes) { m.count = Math.ceil(m.userData.list.length * k); m.geometry = (k === 1 && !LOWQ && d < 700 ? FAR : FAR_ROUGH)[m.userData.shape]; } } }
   if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; shops.tick(f.x, -f.z, camDist < 420 && !PH.on); shops.night(nightF); furniture.tick(f.x, -f.z, camDist < 420 && !PH.on); furniture.night(nightF); } waters.tick(now / 1000); if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; grounds.tick(f.x, -f.z, camDist, !PH.on); grounds.night(nightF); }
   if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; kirya.tick(f.x, -f.z, camera.position.y, !PH.on); kirya.night(nightF); civic.night(nightF); } if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; coast.tick(f.x, -f.z, camDist, !PH.on); coast.night(nightF); }
   if (frame % 12 === 0) { const f = cockpitOn ? camera.position : controls.target; ST.tick(f.x, -f.z, camDist); if (frame % 240 === 0) S3.reset(); S3.tick(f.x, -f.z, camDist < 260 && !PH.on, camera.position); }
