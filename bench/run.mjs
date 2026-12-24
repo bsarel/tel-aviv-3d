@@ -18,7 +18,7 @@ const root = resolve(values.root), out = resolve(values.out);
 await mkdir(resolve(out, '..'), { recursive: true });
 await mkdir(out);
 const viewport = values.mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 };
-const config = { scenes, frames, warmup: 36, viewport, deviceScaleFactor: 1 };
+const config = { trafficSeed: 42, scenes, frames, warmup: 36, viewport, deviceScaleFactor: 1 };
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 const report = { revision: git('rev-parse', 'HEAD'), dirty: !!git('status', '--porcelain', '--untracked-files=no'),
   config, results: {} };
@@ -68,7 +68,7 @@ try {
     if (msg.text().startsWith('Stage')) console.log(msg.text());
     if (msg.text().startsWith('street life') || (msg.type() === 'error' && !msg.text().includes('net::ERR_FAILED'))) recordError(msg.text());
   });
-  await page.addInitScript(() => {
+  await page.addInitScript(trafficSeed => {
     new MutationObserver(() => {
       const msg = document.getElementById('load-msg')?.textContent;
       if (msg && msg !== window.lastStage && !msg.includes('%') && !msg.startsWith('Loading data')) {
@@ -78,8 +78,14 @@ try {
     }).observe(document, { childList: true, subtree: true });
     let seed = 91;
     Math.random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+    // Three.js consumes random numbers to create UUIDs for every mesh.
+    // Adding batches must not reshuffle the fleet.
+    window.trafficRandom = () => ((trafficSeed = (Math.imul(1664525, trafficSeed) + 1013904223) >>> 0) / 4294967296);
     Date.now = () => 1798106400000 + (window.simTime || 0);
-  });
+  }, config.trafficSeed);
+  const life = await readFile(join(root, 'life.js'), 'utf8');
+  if (!life.includes('createTraffic({ ...X,')) throw Error('Missing traffic hook');
+  const trafficScene = life.replace('createTraffic({ ...X,', 'createTraffic({ ...X, rnd: window.trafficRandom,');
   const app = instrument(await readFile(join(root, 'app.js'), 'utf8'));
   const modules = new Set(['three.module.js', 'MapControls.js', 'OrbitControls.js', 'BufferGeometryUtils.js']);
   await page.route('**/*', async route => {
@@ -91,6 +97,7 @@ try {
         headers: { 'access-control-allow-origin': '*' } });
     }
     if (url.origin !== 'http://localhost') return route.abort();
+    if (path === 'life.js') return route.fulfill({ body: trafficScene, contentType: 'text/javascript' });
     if (path === 'app.js') return route.fulfill({ body: app, contentType: 'text/javascript' });
     try { await route.fulfill({ path: join(root, path) }); }
     catch (e) { recordError(e.message); await route.abort(); }
