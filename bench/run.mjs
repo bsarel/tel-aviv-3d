@@ -1,3 +1,6 @@
+import { observeMap, interact } from './interaction.mjs';
+import { gzipSync } from 'node:zlib';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, resolve, join } from 'node:path';
@@ -9,8 +12,10 @@ import { summary } from './stats.mjs';
 const { values } = parseArgs({ options: {
   out: { type: 'string' }, root: { type: 'string', default: '.' },
   frames: { type: 'string', default: '120' }, mobile: { type: 'boolean', default: false },
+  interaction: { type: 'boolean', default: false }, network: { type: 'boolean', default: false },
   channel: { type: 'string', default: 'chrome' },
 }});
+if (values.network && !values.interaction) throw Error('--network requires --interaction');
 if (!values.out) throw Error('Supply --out .bench/baseline or another new directory');
 const frames = Number(values.frames);
 if (!Number.isInteger(frames) || frames < 10) throw Error('Need at least 10 frames');
@@ -44,6 +49,7 @@ function instrument(source) {
     requestAnimationFrame(() => {
       const t = performance.now();
       window.benchDraw(frameLoop, renderer);
+      window.startup.navigableMs = performance.getEntriesByName('map-navigable')[0]?.startTime ?? performance.now();
       Object.assign(window.startup, { firstMs: performance.now(), drawMs: performance.now() - t,
         triangles: renderer.info.render.triangles, calls: renderer.info.render.calls });
     });
@@ -86,43 +92,74 @@ try {
   const life = await readFile(join(root, 'life.js'), 'utf8');
   if (!life.includes('createTraffic({ ...X,')) throw Error('Missing traffic hook');
   const trafficScene = life.replace('createTraffic({ ...X,', 'createTraffic({ ...X, rnd: window.trafficRandom,');
-  const app = instrument(await readFile(join(root, 'app.js'), 'utf8'));
+  const source = await readFile(join(root, 'app.js'), 'utf8');
+  if (values.interaction) await page.addInitScript(observeMap);
+  const app = values.interaction
+    ? source.replace('  drawScene();', '  drawScene(); window.capturePose(renderer, camera, controls, true);')
+    : instrument(source);
   const modules = new Set(['three.module.js', 'MapControls.js', 'OrbitControls.js', 'BufferGeometryUtils.js']);
+  // Optional transfer model for intercepted fixtures. All responses share one
+  // 10 Mbit/s queue and each request costs 50 ms before the first byte.
+  let available = 0;
+  const network = values.network ? { mbps: 10, latencyMs: 50 } : null;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(1) || 'index.html';
     if (path.includes('..') || !/^[\w./@-]+$/.test(path)) return route.abort();
-    if (url.origin === 'https://cdn.jsdelivr.net' && path.startsWith('npm/three@0.160.0/') && modules.has(basename(path))) {
-      return route.fulfill({ path: resolve('node_modules/three', path.slice('npm/three@0.160.0/'.length)),
-        headers: { 'access-control-allow-origin': '*' } });
+    const three = url.origin === 'https://cdn.jsdelivr.net' && path.startsWith('npm/three@0.160.0/') && modules.has(basename(path));
+    if (!three && url.origin !== 'http://localhost') return route.abort();
+    const file = three ? resolve('node_modules/three', path.slice('npm/three@0.160.0/'.length)) : join(root, path);
+    try {
+      if (network) {
+        const data = await readFile(file);
+        const bytes = /\.(js|json|html|css|txt)$/.test(path) ? gzipSync(data).length : data.length;
+        const now = performance.now();
+        available = Math.max(now + network.latencyMs, available) + bytes * 8 / (network.mbps * 1000);
+        await delay(available - now, undefined, { ref: false });
+        if (page.isClosed()) return;
+      }
+      if (values.interaction && path === 'preview.js') {
+        const preview = await readFile(file, 'utf8');
+        return route.fulfill({ body: preview.replace('renderer.render(scene, camera);',
+          'renderer.render(scene, camera); window.capturePose(renderer, camera, controls, false);'), contentType: 'text/javascript' });
+      }
+      if (path === 'life.js') return route.fulfill({ body: trafficScene, contentType: 'text/javascript' });
+      if (path === 'app.js') return route.fulfill({ body: app, contentType: 'text/javascript' });
+      await route.fulfill({ path: file, headers: three ? { 'access-control-allow-origin': '*' } : {} });
     }
-    if (url.origin !== 'http://localhost') return route.abort();
-    if (path === 'life.js') return route.fulfill({ body: trafficScene, contentType: 'text/javascript' });
-    if (path === 'app.js') return route.fulfill({ body: app, contentType: 'text/javascript' });
-    try { await route.fulfill({ path: join(root, path) }); }
     catch (e) { recordError(e.message); await route.abort(); }
   });
   await page.goto('http://localhost/#t=day&l=en', { waitUntil: 'commit' });
-  await page.waitForFunction(() => window.startup?.firstMs, null, { timeout: 120000, polling: 200 });
-  console.log('Waiting for textures and street life');
-  await page.waitForFunction(() => !!window.__city.life, null, { timeout: 30000 });
-  report.browser = browser.version();
-  Object.assign(report, await page.evaluate(async () => {
-    await window.materialsReady;
-    const gl = window.__city.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
-    return { startup: window.startup, gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) };
-  }));
-  for (const k of Object.keys(report.startup)) report.startup[k] = +report.startup[k].toFixed(1);
-  console.log(report.gpu, report.startup);
-  for (const scene of scenes) {
-    const { records, png, ...stats } = await page.evaluate(measure, { scene, frames, warmup: config.warmup });
-    await writeFile(join(out, scene.name + '.png'), Buffer.from(png, 'base64'));
-    report.results[scene.name] = { ...stats, ...summary(records), records };
-    console.log(scene.name, summary(records));
+  if (values.interaction) {
+    const { png, interaction } = await interact(page, values.mobile);
+    await writeFile(join(out, 'interactive.png'), png);
+    await writeFile(join(out, 'interaction.json'), JSON.stringify({
+      revision: report.revision, dirty: report.dirty, viewport, network, browser: browser.version(), ...interaction,
+    }, null, 2));
+    console.log(interaction);
+    if (interaction.usableMs >= 3000) process.exitCode = 1;
+  } else {
+    await page.waitForFunction(() => window.startup?.firstMs, null, { timeout: 120000, polling: 200 });
+    console.log('Waiting for textures and street life');
+    await page.waitForFunction(() => !!window.__city.life, null, { timeout: 30000 });
+    report.browser = browser.version();
+    Object.assign(report, await page.evaluate(async () => {
+      await window.materialsReady;
+      const gl = window.__city.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return { startup: window.startup, gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) };
+    }));
+    for (const k of Object.keys(report.startup)) report.startup[k] = +report.startup[k].toFixed(1);
+    console.log(report.gpu, report.startup);
+    for (const scene of scenes) {
+      const { records, png, ...stats } = await page.evaluate(measure, { scene, frames, warmup: config.warmup });
+      await writeFile(join(out, scene.name + '.png'), Buffer.from(png, 'base64'));
+      report.results[scene.name] = { ...stats, ...summary(records), records };
+      console.log(scene.name, summary(records));
+    }
+    report.inventory = await page.evaluate(inventory);
+    console.log('Scene totals', report.inventory);
+    await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
   }
-  report.inventory = await page.evaluate(inventory);
-  console.log('Scene totals', report.inventory);
-  await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
 } finally {
   await browser.close();
 }

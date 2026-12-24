@@ -9,9 +9,11 @@ test('HTML links to both captures and flags differences', () => {
     revision: 'abcd', browser: '100', gpu: '<device>',
     startup: { ...result, firstMs: 30, initMs: 20 }, results: { pan: result },
   };
-  const html = renderReport('runs/base A', 'runs/after', run, run, [{ name: 'pan', changed: 1, max: 5 }]);
+  const preview = { ...run, startup: { ...run.startup, navigableMs: 5 } };
+  const html = renderReport('runs/base A', 'runs/after', run, preview, [{ name: 'pan', changed: 1, max: 5 }]);
   assert.match(html, /src="..\/base%20A\/pan.png"/);
   assert.match(html, /src="pan.png"/);
   assert.match(html, /pan.diff.png/);
+  assert.match(html, /Map ready.*<td>30<\/td><td>5<\/td>/);
   assert.match(html, /&lt;device&gt;/);
 });
