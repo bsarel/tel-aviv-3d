@@ -19,6 +19,7 @@ export function renderReport(a, b, before, after, rows) {
   const base = relative(b, a).split(sep).map(encodeURIComponent).join('/');
   const { viewport, frames } = before.config;
   const revision = r => escape(r.revision.slice(0, 8)) + (r.dirty ? ' (modified)' : '');
+  const startup = run => ({ navigableMs: run.startup.firstMs, ...run.startup });
   const sections = rows.map(({ name, changed, max }) => {
     const file = encodeURIComponent(name);
     return `<section>
@@ -50,8 +51,9 @@ export function renderReport(a, b, before, after, rows) {
     <p>${revision(before)} → ${revision(after)} · ${viewport.width} × ${viewport.height} · ${frames} frames per view</p>
     <p>Chrome ${escape(before.browser)} · ${escape(before.gpu)}</p>
     <p>Local assets, simulated traffic, no live feeds. Select any capture to inspect it at full size.</p></header>
-    <section><h2>Startup</h2>${metrics(before.startup, after.startup, {
-      initMs: 'Scene ready (ms)', firstMs: 'First frame submitted (ms)',
+    <section><h2>Startup</h2>${metrics(startup(before), startup(after), {
+      navigableMs: 'Map ready¹ (ms)', initMs: 'Full scene ready (ms)', firstMs: 'Full frame submitted (ms)',
       calls: 'First frame draw calls', triangles: 'First frame triangles',
-    })}</section>${sections}</html>`;
+    })}<p>¹ The preview gets a paint opportunity. Older builds use full frame submission as a proxy.
+      The separate interaction test checks rendered pan and zoom.</p></section>${sections}</html>`;
 }

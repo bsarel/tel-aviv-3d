@@ -12,7 +12,8 @@ for (const key of ['config', 'browser', 'gpu', 'inventory']) {
   if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) throw Error('Mismatched ' + key);
 }
 const metrics = (x, y, keys) => Object.fromEntries(keys.map(k => [k, [x[k], y[k]].join(' → ')]));
-console.table([metrics(before.startup, after.startup, ['dataMs', 'initMs', 'firstMs', 'calls', 'triangles'])]);
+for (const run of [before, after]) run.startup.navigableMs ??= run.startup.firstMs;
+console.table([metrics(before.startup, after.startup, ['navigableMs', 'dataMs', 'initMs', 'firstMs', 'calls', 'triangles'])]);
 const rows = [];
 for (const { name } of before.config.scenes) {
   const x = before.results[name], y = after.results[name];
