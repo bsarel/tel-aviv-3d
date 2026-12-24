@@ -53,3 +53,23 @@ The static site serves the checked-in `preview/` directory. After changing the b
 The preview uses surveyed outlines, simplified façades and trees, street labels, and the existing ground texture. It fetches the closest tile first, then visible neighbours one at a time, retaining up to six tiles. A missing or corrupt first tile or unsupported decoder leaves startup to the detailed scene. A stalled preview stops holding up the full data requests after 1.5 seconds. The two scenes share the camera and controls. The preview releases its geometry, materials and textures after the first detailed draw.
 
 See [progressive loading measurements](progressive.md) for the results and limitations.
+
+## Responsiveness throughout loading
+
+Run the current harness against both checkouts. The older checkout must have the interactive preview. Keep the browser, GPU, power state and viewport the same. Use a new output directory for every run. Add `--mobile` to both benchmark commands for the touch profile.
+
+```sh
+npm run bench -- --loading --root ../previous --out .bench/load-before
+npm run bench -- --loading --out .bench/load-after
+npm run bench:loading -- .bench/load-before --after .bench/load-after
+```
+
+Pass multiple directories on each side of `--after` to compare medians across runs. The first candidate directory receives a standalone `loading.html` with a timeline for each run. The raw `loading.json` includes timestamps, loading stages, worker URLs and counters.
+
+- The test starts at the first visible preview. It sends a synthetic wheel input at the centre after 100 ms, then alternates direction every 450 ms through the first detailed render. The touch profile runs the same workload to isolate viewport and quality settings. Use `--interaction --mobile` separately for browser touch and pinch events.
+- Each response runs from the scheduled deadline through a changed camera distance in a submitted frame and the next animation frame. This includes time spent waiting for the browser to dispatch the event. Paint timing is approximate. A blocked event loop skips overdue slots, and a pending zoom must render before the next reversal. The report counts skipped and unfinished slots separately from completed response percentiles.
+- A separate animation-frame trace covers the entire interval including the final draw. Every 10 ms of elapsed time, the analysis estimates the wait to the next callback. It also sums the portion of each gap above 50 ms. Both measurements include time when no inputs could be sent. They can include GPU and scheduling delays. They are not CPU profiler measurements.
+- The final gap ends at the first detailed frame's paint opportunity. The pre-handoff maximum excludes just that gap. The overview, close-up, pan and night pixel tests still run independently.
+- Use `--loading --fallback` on the candidate to disable Worker construction and run the same geometry code on the main thread. This keeps the new batching and scheduling policies in place. Normal benchmarks fail if the pool falls back unexpectedly or if the worker build launches no geometry workers.
+
+See the [worker measurements](workers.md) for the measured changes and remaining stalls.
