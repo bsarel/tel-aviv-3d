@@ -23,3 +23,5 @@ To measure another local checkout with this same harness, add `--root /path/to/c
 - Each PNG is the WebGL canvas at the end of the scene, outside the measured intervals. Comparison requires matching settings, GPU, browser and pixel ratio. It exits nonzero for any changed RGBA pixel and writes red-on-black difference PNGs next to the candidate. Repeat the baseline first to check determinism. Review any mismatches and check transitions and live traffic manually before release. These snapshots cover specific views, not every camera position.
 
 The runner uses a separate random stream for cars so changing the number of Three.js objects cannot change traffic through UUID generation. After timing, it checks stop and signal instance positions against their lookup lists and counts all road and decoration triangles. The comparison rejects mismatched totals even if the missing objects were outside the screenshots.
+
+Open `comparison.html` in the candidate directory for the metrics and side-by-side captures. Keep the two output directories in their relative locations so the report can load both sets of images. The report is local and does not contain the images inline.
