@@ -1,0 +1,14 @@
+# small edits to other modules, always from base_grounds
+B='base_grounds/'; W='wt/grounds/'
+def ed(f,L):
+    s=open(B+f).read()
+    for a,b in L: assert s.count(a)==1,(f,s.count(a),a[:70]); s=s.replace(a,b)
+    open(W+f,'w').write(s)
+ed('furniture.js',[("g.fillStyle = '#111'; g.beginPath(); g.arc(.51 * W, .37 * W, W * .045, 0, 7); g.fill(); L([[.5, .45], [.49, .6], [.41, .78]]); L([[.49, .6], [.58, .78]]); g.lineWidth = W * .04; L([[.39, .57], [.5, .47], [.6, .57]]); }",
+ "for (let i = 0; i < 4; i++) poly([[.24 + i * .145, .84], [.30 + i * .145, .84], [.315 + i * .135, .765], [.265 + i * .135, .765]], '#111'); g.fillStyle = '#111'; g.beginPath(); g.arc(.525 * W, .315 * W, W * .042, 0, 7); g.fill(); poly([[.47, .385], [.55, .385], [.555, .56], [.465, .56]], '#111'); g.lineWidth = W * .05; L([[.49, .555], [.455, .65], [.385, .745]]); L([[.53, .555], [.565, .645], [.6, .745]]); g.lineWidth = W * .032; L([[.475, .4], [.41, .47], [.425, .545]]); L([[.545, .4], [.605, .475], [.655, .465]]); } // a person in mid-stride on the stripes")])
+ed('furniture-kits.js',[(", bx(11.9, .85, .012, 0, .08, 0, 0x2c3431)])","])")])
+ed('trees.js',[("[tr * 1.55, tr * 1.08, tr * 0.92, tr * 0.86]","[tr * 1.3, tr * 1.02, tr * 0.9, tr * 0.84]"),
+ ("{ bark: 0x8d8276, tr: 0.36, flute: 0.16","{ bark: 0x8d8276, tr: 0.25, flute: 0.16"),
+ ("[[Math.cos(a) * 0.62, -0.02, Math.sin(a) * 0.62], [Math.cos(a) * 0.36, 0.5, Math.sin(a) * 0.36], [Math.cos(a + 0.5) * 0.27, 2.1, Math.sin(a + 0.5) * 0.27]], [0.12, 0.13, 0.11]","[[Math.cos(a) * 0.42, -0.02, Math.sin(a) * 0.42], [Math.cos(a) * 0.25, 0.5, Math.sin(a) * 0.25], [Math.cos(a + 0.5) * 0.19, 2.1, Math.sin(a + 0.5) * 0.19]], [0.08, 0.09, 0.08]")])
+ed('near.js',[("ctx.treeOk(tr) && Math.hypot(tr[0] - x, tr[1] - y) < R) next.add(tr)","ctx.treeOk(tr) && Math.hypot(tr[0] - x, tr[1] - y) < (tr[3] === 6 ? RW : R)) next.add(tr)"),("const R = ctx.lowq ? 70 : 300,","const RW = ctx.lowq ? 40 : 150, /* trees of a closed wood: full crowns only close by */ R = ctx.lowq ? 70 : 300,"),("trees.js?v=1","trees.js?v=2"),("sway = `{ float ph","sway = `if (uv.x < 0.0) { float tk = length(instanceMatrix[0].xyz); transformed.xz *= mix(pow(max(tk, 1.0), -0.6), 1.0, smoothstep(1.2, 3.2, position.y)); } /* a trunk does not thicken as fast as its crown spreads */ { float ph"),
+ ("vec3 d1, n1; mSample(vLP.y > 7.0 ? 13.0 : 11.0, vec2(atan(vLP.z, vLP.x) * 0.3183, vLP.y * 0.7), true, d1, n1); diffuseColor.rgb *= d1;","float bl = vLP.y > 7.0 ? 13.0 : 11.0; vec3 bw = pow(abs(normalize(vLN)), vec3(4.0)), dx, dy, dz, n1; bw /= bw.x + bw.y + bw.z; mSample(bl, vLP.zy * 0.9, true, dx, n1); mSample(bl, vLP.xz * 0.9, true, dy, n1); mSample(bl, vLP.xy * 0.9, true, dz, n1); diffuseColor.rgb *= dx * bw.x + dy * bw.y + dz * bw.z; /* laid on from the side each face looks to: no smear where limbs fork */")])

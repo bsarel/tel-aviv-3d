@@ -112,7 +112,7 @@ def centroid(p):
 STYLE = dict(context=0, old=1, bauhaus=2, state=3, late=4, modern=5, tower=6, public=7, shed=8, building_site=9, shelter=10, utility=11)
 buildings = []  # dict(poly, h, floors, year, style, flags, name)
 # corrections where the 2019 survey predates the building: municipal oid -> fields (sources in README)
-OVERRIDES = {38685: dict(h=200.0, floors=42, year=2024, name='לנדמרק TLV · מגדל A', typ='מבנה רגיל', sign='Optibus', manual=True)}
+OVERRIDES = {38685: dict(h=161.7, floors=42, year=2024, name='לנדמרק TLV · מגדל A', typ='מבנה רגיל', sign='Optibus', manual=True)}
 signs = []
 mun_grid = Grid(40)
 for f in sorted(glob.glob(f'{SRC}/b513/*.json')):

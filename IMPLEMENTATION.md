@@ -112,7 +112,24 @@ Facades are drawn in code from what photographs show; no imagery or third-party 
 | Bus model | done | liveries at 128 px per metre: doors on the right side only, glazing with pillars and vents, wheel arches, lamps, grille, number plate; wheels, bumpers, mirrors and the roof air-conditioning pod as shared geometry |
 | Nothing stands where it cannot | done | footprints on the carriageway (250) and the survey's own bus-shelter boxes (200) are not drawn; a tree whose trunk is in a building or whose crown cannot fit beside a wall is dropped or drawn smaller; shelters, signals, lamp posts, benches and bike docks must stand on open pavement, clear of buildings of any height, roads, trees and each other |
 | No-go ground | done | no tree, lamp post, signal, shelter or bench in water, on a sports pitch or on the rails (1,482 trees dropped); no unnamed building in a pond, fountain or pool, no hut on a pitch, no floodlight mast drawn as a pillar (550 footprints); beach parasols on sand only; the Ayalon is a concrete channel, not a blue river |
-| Still plain | todo | people, moving cars, real balcony geometry |
+| Scanned materials | done | `look.js`: 15 Poly Haven materials as texture arrays (6.6 MB desktop, 1.5 MB phones); each adds grain and relief, the surface keeps its own colour |
+| Light from the sky | done | desktop: physically based shading, reflections from the drawn sky with clouds, contact shadows from depth; phones keep the cheaper shading |
+| Solid facades near the viewer | done | `facades.js`: balconies, railings, window frames, shutter boxes, air conditioners, awnings, planters, drainpipes within 150 m (55 m on phones), set on the openings the wall shader draws |
+| Leaves and bark | done | crowns of leaf sprays cut from a drawn sheet, scanned bark, within 300 m |
+| Parked cars and people | done | `streetlife.js`: ten car models, eight walkers with a recorded walk. Audit over 256 places: 27,747 cars, none in a bus's way over 21,760 bus samples, no walker in a building or on the road |
+| Real roof colours and tiled roofs | done | `roofs.bin`: sRGB and kind (tiled, planted, blue) per building; hipped roofs only where the aerial shows tiles |
+| Heights rebuilt | done | the 2019 field is the highest point over a footprint (trees, aerials); roofs now follow mean height and storeys. 20,617 buildings came down by more than 3 m; podiums split from their towers (`towers.json`) |
+| Real shop names | done | `shops.js`: 4,900 names, one text atlas for the nearest 160 |
+| Shop fronts by trade | done | `fronts.js`: a plan per wall bay (one byte in a small texture), eleven rooms behind the glass, a market stall front and rolled shutters in the wall shader; the covered walks of Ibn Gabirol; main entrances of towers, hospitals, malls and offices |
+| Pools and ponds | done | `water.js`: dark lily ponds, fountains, swimming pools, planted beds |
+| Real tree cover | done | 258,038 trees; distant tiles draw an even sample |
+| Data files carry a date in the URL | rule | change `?d=` in `app.js` whenever a data file changes |
+| Landmark TLV, Sarona, Azrieli | done | `kirya.js` (Landmark and its square), `kirya_sarona.js` (Templer houses, sails, lanes, market, towers around), `kirya_azrieli.js` (mall, bridges, station, Azrieli Sarona, Marganit), `kirya_kit.js` (furniture), `kirya_data.js` (all measurements); small parts are drawn only within about 300 m |
+| Entrances and ground floors | done | `entrances.js`: a door per address on the wall that faces its street, number plate, stair windows above; 6,030 houses really stand on pillars; the wall shader gets the door bays in `aDoor` |
+| Front yards | done | paths, hedges, walls, bins, racks and drives inside each land plot, built only around the viewer |
+| Listed houses | done | `listed.js`; `paint`, `plain` (edges whose openings are built as geometry), `make` |
+| Towers and streets of the Sarona block | done | `kirya_towers.js` (HaArba'a, Millennium, HaTichon, Platinum and their podium, Da Vinci and its court, the hotel, Matcal), `kirya_street.js` (HaArba'a Street, Cinematheque, HaShalom station, platforms, overhead line, wall of the Kirya); these buildings have empty `vols` and are drawn whole |
+| Still plain | todo | moving cars, landmark towers up close, shop interiors |
 
 ### Static scene audit
 

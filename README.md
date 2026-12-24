@@ -60,3 +60,38 @@ The scripts in `scripts/` rebuild the files from the sources:
 4. `build_transit.py <gtfs dir> <out dir>` writes `transit.json` (lines, route shapes and stops) from the unzipped MOT GTFS feed.
 
 The page loads the binary layers as base64 text (`*.b64.txt`).
+
+## Street-level assets and credits
+
+| What | Source | Licence |
+| --- | --- | --- |
+| Surface materials (`tex/`) | [Poly Haven](https://polyhaven.com) scans, packed as detail and relief layers | CC0 |
+| Cars (`mdl/cars.*`) | "Generic passenger car pack" by comrade1280 on Sketchfab; thinned, made repaintable | CC BY 4.0 |
+| People (`mdl/people.*`, `mdl/person*.webp`) | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars; thinned, walk cycle stored per frame | MIT |
+
+Cars and people are placed by rule, not from data: a car stands only on streets no bus route uses or in mapped car parks.
+Facade details (balconies, shutters, air conditioners) follow the building's era and floor count; they are typical, not surveyed.
+
+## Where the look comes from
+
+| What | Source |
+| --- | --- |
+| Roof colours (`roofs.bin`, 72,368 of 79,807 buildings) and the ground tone (`ground.webp`, 4 m per pixel) | measured from the municipal aerial of August 2022 (GIS service `IView2Ortho2023`) |
+| Building heights and storeys | municipal building record (layer 513), see `scripts/fix_heights.py`; tower heights checked against the published list |
+| Trees (`trees.b64.txt`) | municipal tree survey, OpenStreetMap, and the municipal canopy layer of 2024 (layer 574); species of canopy trees are a guess |
+| Shop names (`shops.json`) | municipal business licence register (layer 964): street level, shops and food only; names that look like a private person's are left out |
+| Shops bay by bay (`fronts.json`) | municipal register of businesses by use (layer 925: address and use only, no holders) for the trades, OpenStreetMap for 2,259 names the licence register lacks; names that read as a private person's are left out |
+| Entrances, house numbers, front yards (`entrances.bin`, `entrances.json`) | municipal address points (layer 527), land plots (524), building record (513), listed buildings (682), building permits (772), yard bike racks (570); mapped entrances, fences and garage entrances from OpenStreetMap. Which wall and bay the door stands in is worked out by rule; hedges, bins, letter boxes and door types are typical for the era, not surveyed |
+| Listed houses (`listed.js`) | 29 well-known houses, colour and main features drawn by eye from photographs on Wikimedia Commons |
+| Pools and ponds (`pools.json`) | each one classified from the aerial |
+| Landmark colours | set by eye from photographs on Wikimedia Commons; no photograph is included in this repository |
+
+| Landmark TLV | outline and entrances: OpenStreetMap; 161.7 m and 42 floors: skyscrapercenter.com; tower B 160 m: nadlancenter.co.il article 12403; façade grid, entrance gates, atrium, square: proportions read off the architects' photographs (yashararch.com) and dated photographs on project-tlv.info, 2024 to 2026 |
+| Sarona | house outlines: municipal layer 513; roof ridges, sails, lanes, linear benches: municipal aerial of 2022 and OpenStreetMap; plaster and shutter colours typical except the four houses named in `kirya_data.js` |
+| Azrieli, Azrieli Sarona, Kirya and Marganit towers | published heights (187, 169, 154 and 238.5 m); forms from OpenStreetMap 3D parts and the aerial, colours by eye from photographs |
+| HaArba'a, Millennium, HaTichon, Platinum, Da Vinci, Matcal towers, hotel on Begin Road | outlines and heights: OpenStreetMap and municipal layer 513; steps, crowns, openings and colours by eye from dated photographs of 2010 to 2025; the hotel as it stood in November 2025 |
+| HaShalom station, HaArba'a Street, Cinematheque, wall of the Kirya | platforms, tracks and wall line: OpenStreetMap; roof profile scaled off a photograph of January 2022; masts, barrier and wall panels typical |
+
+Single building records are corrected with `scripts/patch_building.py`, which names the source of each value.
+
+Wall colours of ordinary buildings are typical for the building's era, not measured: no open source covers them.
