@@ -31,14 +31,51 @@ export async function createBridges(ctx) { // { J, roads, rails, cls(r), street(
   const zOn = (w, x, y) => { let b = 1e9, z = 0; for (const id of segs(x, y)) if (ways[id >> 12] === w && hit(id, x, y, 4)) { const s = Math.abs(h.l) + h.e * 3; if (s < b) { b = s; z = h.z; } } if (b < 1e9) return z; for (let i = 0; i < w.pts.length; i++) { const d = Math.hypot(w.pts[i][0] - x, w.pts[i][1] - y); if (d < b) { b = d; z = w.z[i]; } } return z; };
   const O = [0, 0, 0], up = {};
   async function split(strips, tick) { own(strips, null); for (const k in strips) { const S = strips[k]; if (!(k in LAY) || !S.n) { delete S.own; continue; } const P = S.pos, I = S.idx, keep = [], U = { pos: [], idx: [], n: 0, ka: S.ka && [] }, map = new Map(), ka = S.ka && S.ka.length / S.n;
+      // Most of the city's triangles stay flat. Only allocate projected
+      // vertices for a deck or a triangle near the channel. Adjacent faces
+      // on the same deck share vertex elevations.
+      const heights = new Map();
+      let deck;
+      function height(q) {
+        let z = heights.get(q);
+        if (z === undefined) heights.set(q, z = zOn(deck, P[q*3], -P[q*3+2]));
+        return z;
+      }
       for (let t = 0; t < I.length; t += 3) {
         if (t % 30000 === 0) await tick();
-        const v = [I[t], I[t + 1], I[t + 2]], X = v.map((q) => P[q * 3]), Y = v.map((q) => -P[q * 3 + 2]), cx = (X[0] + X[1] + X[2]) / 3, cy = (Y[0] + Y[1] + Y[2]) / 3, o = S.own[v[0]], w = o == null ? null : typeof o === 'string' ? byRail.get(+o.slice(1)) : byRoad.get(o); if (typeof o === 'number' && (hidden.has(o) || DROP.has(o))) continue; let z = null;
-        if (w && !w.over) { z = X.map((x, i) => zOn(w, x, Y[i])); if (Math.max(...z.map(Math.abs)) < 0.03 && !floorAt(cx, cy, 0.5) && !X.some((x, i) => floorAt(x, Y[i]))) z = null; else if (k === 'sidewalk') continue; }
+        const a = I[t], b = I[t+1], c = I[t+2], o = S.own[a];
+        if (typeof o === 'number' && (hidden.has(o) || DROP.has(o))) continue;
+        const w = o == null ? null : typeof o === 'string' ? byRail.get(+o.slice(1)) : byRoad.get(o);
+        const cx = (P[a*3] + P[b*3] + P[c*3]) / 3;
+        const cy = (-P[a*3+2] - P[b*3+2] - P[c*3+2]) / 3;
+        if (!w && !H.near(cx, cy)) { keep.push(a, b, c); continue; }
+        const v = [a, b, c], X = [P[a*3], P[b*3], P[c*3]], Y = [-P[a*3+2], -P[b*3+2], -P[c*3+2]];
+        let z = null;
+        if (w && !w.over) {
+          if (deck !== w) { heights.clear(); deck = w; }
+          z = [height(a), height(b), height(c)];
+          if (Math.max(Math.abs(z[0]), Math.abs(z[1]), Math.abs(z[2])) < .03 &&
+              !floorAt(cx, cy, .5) && !X.some((x, i) => floorAt(x, Y[i]))) z = null;
+          else if (k === 'sidewalk') continue;
+        }
         else if (w) { if (hole(cx, cy) || X.some((x, i) => hole(x, Y[i]))) { if (k === 'sidewalk') continue; z = [0, 0, 0]; } }
-        else if (H.near(cx, cy)) { if (segs(cx, cy).some((id) => ways[id >> 12].own && hit(id, cx, cy, 0.5))) continue; H.stand(cx, cy, O); if (typeof o === 'number' && O[0] > 2 && !hole(cx, cy)) { keep.push(v[0], v[1], v[2]); continue; } /* a road of its own that passes below the deck stays down */ if (Math.abs(O[0]) > 0.03 || hole(cx, cy)) { if (hole(cx, cy) && O[0] < -0.05) continue; z = X.map((x, i) => O[0] + O[1] * (x - cx) + O[2] * (Y[i] - cy)); } }
+        else { if (segs(cx, cy).some((id) => ways[id >> 12].own && hit(id, cx, cy, 0.5))) continue; H.stand(cx, cy, O); if (typeof o === 'number' && O[0] > 2 && !hole(cx, cy)) { keep.push(v[0], v[1], v[2]); continue; } /* a road of its own that passes below the deck stays down */ if (Math.abs(O[0]) > 0.03 || hole(cx, cy)) { if (hole(cx, cy) && O[0] < -0.05) continue; z = X.map((x, i) => O[0] + O[1] * (x - cx) + O[2] * (Y[i] - cy)); } }
         if (!z) { keep.push(v[0], v[1], v[2]); continue; }
-        v.forEach((q, i) => { const key = q + '/' + (w ? w.i : 'p' + t); let m = map.get(key); if (m === undefined) { m = U.n++; map.set(key, m); U.pos.push(P[q * 3], z[i], P[q * 3 + 2]); if (ka) for (let e = 0; e < ka; e++) U.ka.push(S.ka[q * ka + e]); } U.idx.push(m); }); }
+        // Reuse a vertex only on its own deck. Channel projections are
+        // per triangle, so their keys occupy a separate (negative) range.
+        const base = (w ? w.i : -1 - t) * S.n;
+        for (let i = 0; i < 3; i++) {
+          const q = v[i], key = base + q;
+          let m = map.get(key);
+          if (m === undefined) {
+            m = U.n++;
+            map.set(key, m);
+            U.pos.push(P[q * 3], z[i], P[q * 3 + 2]);
+            if (ka) for (let e = 0; e < ka; e++) U.ka.push(S.ka[q * ka + e]);
+          }
+          U.idx.push(m);
+        }
+      }
       S.idx = keep; if (U.n) up[k] = U; delete S.own; } }
   // a flat layer's material, drawn at its height: with depth, each layer a hair above the one below
   function raise(k, make) { const U = up[k]; if (!U) return null; const g = new THREE.BufferGeometry(), y = LAY[k]; for (let i = 1; i < U.pos.length; i += 3) U.pos[i] += 0.006 * y; g.setAttribute('position', new THREE.Float32BufferAttribute(U.pos, 3)); const nn = new Float32Array(U.n * 3); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); if (U.ka) g.setAttribute('ka', new THREE.Float32BufferAttribute(U.ka, U.ka.length / U.n)); g.setIndex(new THREE.Uint32BufferAttribute(U.idx, 1)); const mat = make(); Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -y * 0.5, polygonOffsetUnits: -y * 6 }); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.renderOrder = y; m.userData.kind = 'deco'; m.userData.noPhoto = true; m.raycast = () => {}; return m; }

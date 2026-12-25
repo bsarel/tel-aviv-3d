@@ -266,23 +266,28 @@ async function start() {
   if (active) performance.mark('map-navigable');
 }
 
-let lastInput = -Infinity;
+let pendingPaint = null, lastYield = 0;
 function onInput() {
-  lastInput = performance.now();
   requestDraw();
+  if (pendingPaint || !active || document.hidden) return;
+  // Let the preview draw and reach the next paint opportunity before
+  // resuming heavy work. All concurrent builders wait on the same frame.
+  pendingPaint = new Promise(resolve => {
+    const timer = setTimeout(resolve, 40);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(timer);
+      resolve();
+    }));
+  }).finally(() => { pendingPaint = null; });
 }
 
-// Give input and painting priority over building the next batch of geometry.
-// Bound the pause so a long drag cannot indefinitely delay the detailed view.
 export async function tick() {
+  // Coalesce tiny batches while leaving room for queued input.
+  if (!pendingPaint && performance.now() - lastYield < 2) return;
   if (globalThis.scheduler?.postTask) await scheduler.postTask(() => {}, { priority: 'background' });
   else await new Promise(resolve => setTimeout(resolve, 0));
-  // Leave time for two display frames after a gesture. Idle worker
-  // responses no longer need to wait for a long quiet period.
-  const deadline = performance.now() + 50;
-  while (active && performance.now() < Math.min(deadline, lastInput + 34)) {
-    await new Promise(resolve => setTimeout(resolve, 8));
-  }
+  if (pendingPaint) await pendingPaint;
+  lastYield = performance.now();
 }
 
 function dispose(obj) {

@@ -58,3 +58,22 @@ export function inventory() {
   if (!Object.values(counts).every(v => v > 0)) throw Error('Incomplete city');
   return counts;
 }
+
+// After timing, compare every tree, including those outside the captures.
+// Ignore object identities. Keep the original tile order, per-mesh index,
+// crown fit, model scales, rotation, tint and the final placement edits.
+export async function treeInventory() {
+  const { tiles } = window.__city;
+  if (!tiles) return;
+  let count = 0;
+  for (const tile of tiles.values()) count += tile.trees.length;
+  const data = new Float64Array(15 * count);
+  let k = 0;
+  for (const tile of tiles.values()) for (const tr of tile.trees) {
+    if (tr[5]?.userData.list[tr[6]] !== tr) throw Error('Tree picking data differs');
+    for (let i = 0; i < 16; i++) if (i !== 5) data[k++] = tr[i];
+  }
+  if (!count) throw Error('Empty tree survey');
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return { count, digest: [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('') };
+}

@@ -3,8 +3,8 @@
 export function trackLoading() {
   const interval = 450;
   const frames = [], probes = [];
-  let first, next, pending, sign = 1, detailed = false;
-  const stage = () => document.getElementById('load-msg')?.textContent.replace(/ [0-9].*/, '') || 'Handoff';
+  let first, next, pending, cityMs, sign = 1, detailed = false;
+  const stage = () => cityMs ? 'Finishing textures and street life' : document.getElementById('load-msg')?.textContent.replace(/ [0-9].*/, '') || 'Handoff';
   const frame = () => {
     if (detailed) return;
     frames.push({ ms: performance.now(), stage: stage() });
@@ -23,7 +23,8 @@ export function trackLoading() {
     sign *= -1;
   }
   let previous;
-  window.capturePose = (renderer, camera, controls, full) => {
+  window.capturePose = (renderer, camera, controls, city, ready = true) => {
+    const full = city && ready;
     if (!renderer.info.render.triangles || detailed) return;
     const distance = camera.position.distanceTo(controls.target);
     const changed = Math.abs(distance - previous) > 1;
@@ -32,6 +33,7 @@ export function trackLoading() {
     detailed = full;
     requestAnimationFrame(() => {
       const ms = performance.now();
+      if (city && !cityMs) cityMs = ms;
       if (!first) {
         if (full) throw Error('Missing preview');
         first = ms;
@@ -46,7 +48,7 @@ export function trackLoading() {
       }
       if (full) {
         frames.push({ ms, stage: 'Handoff' });
-        window.loadingTrace = { first, end: ms, frames, probes, interval, pending };
+        window.loadingTrace = { first, cityMs, end: ms, frames, probes, interval, pending };
       }
     });
   };

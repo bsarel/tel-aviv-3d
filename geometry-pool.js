@@ -4,7 +4,8 @@ import { buildTile, fitCrowns } from './geometry.mjs?v=1';
 // Each lane has at most one outstanding tile. Keep the small input available
 // for recovery if a worker fails to start, stalls or cannot clone a record.
 export function geometryPool(three, mobile, yieldBatch) {
-  const count = mobile || (navigator.hardwareConcurrency || 2) < 4 ? 1 : 2;
+  const cores = navigator.hardwareConcurrency || 2;
+  const count = cores >= 8 ? (mobile ? 2 : 3) : mobile || cores < 4 ? 1 : 2;
   return Array.from({ length: count }, () => {
     let worker;
     function close() {
@@ -12,7 +13,7 @@ export function geometryPool(three, mobile, yieldBatch) {
       worker = null;
     }
     try {
-      worker = new Worker(new URL('./geometry-worker.js?v=1', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('./geometry-worker.js?v=2', import.meta.url), { type: 'module' });
     } catch (error) {
       console.warn('Geometry worker unavailable', error);
     }
@@ -37,6 +38,7 @@ export function geometryPool(three, mobile, yieldBatch) {
           clearTimeout(timer);
         }
       }
+      if (task === 'warm') return;
       if (task === 'lamps') return { gain: evenLamps(input) };
       return task === 'buildings' ? buildTile(input, three) : fitCrowns(input, yieldBatch);
     }

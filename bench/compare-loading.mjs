@@ -9,7 +9,7 @@ const runs = await Promise.all(dirs.map(async dir =>
 const { browser, viewport } = runs[0];
 for (const run of runs) {
   if (run.browser !== browser || JSON.stringify(run.viewport) !== JSON.stringify(viewport) ||
-      run.trace.interval !== runs[0].trace.interval) throw Error('Mismatched browser, viewport or input schedule');
+      run.trace.interval !== runs[0].trace.interval || !!run.full !== !!runs[0].full) throw Error('Mismatched browser, viewport or input schedule');
 }
 
 const before = runs.slice(0, split), after = runs.slice(split);
@@ -26,13 +26,20 @@ const metrics = {
   'Wait for next frame p95 (ms)': s => s.frameWaitMs.p95,
   'Frame gaps of 100 ms or longer': (_, { frames }) =>
     frames.slice(1).filter((f, i) => f.ms - frames[i].ms >= 100).length,
+  'Tree preparation (ms)': (_, { frames }) =>
+    frames.slice(1).reduce((t, f, i) => t + (frames[i].stage.startsWith('Planting trees') ? f.ms - frames[i].ms : 0), 0),
+  'Longest tree gap (ms)': (_, { frames }) =>
+    Math.max(0, ...frames.slice(1).map((f, i) => frames[i].stage.startsWith('Planting trees') ? f.ms - frames[i].ms : 0)),
   'Longest street furniture gap (ms)': (_, { frames }) =>
     Math.max(0, ...frames.slice(1).map((f, i) => frames[i].stage.startsWith('Placing street furniture') ? f.ms - frames[i].ms : 0)),
   'Longest gap before handoff (ms)': (_, { frames }) =>
     Math.max(...frames.slice(1, -1).map((f, i) => f.ms - frames[i].ms)),
   'Final gap to detailed frame (ms)': (_, { frames }) => frames.at(-1).ms - frames.at(-2).ms,
   'Longest frame gap overall (ms)': s => s.worstGapMs,
-  'Detailed map (s)': s => s.detailedMs / 1000,
+  ...(runs[0].full ? {
+    'City handoff (s)': (_, trace) => trace.cityMs / 1000,
+    'City with materials and street life (s)': s => s.detailedMs / 1000,
+  } : { 'Detailed map (s)': s => s.detailedMs / 1000 }),
 };
 const rows = Object.entries(metrics).map(([name, value]) => {
   const [a,b] = [before, after].map(group => median(group.map(r => value(r.stats, r.trace))));

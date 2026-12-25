@@ -6,6 +6,7 @@
     "bench:loading": "node bench/compare-loading.mjs",
     "bench:compare": "node bench/compare.mjs",
     "test": "node --test bench/*.test.mjs",
+    "build:trees": "node scripts/build_tree_plan.mjs",
     "build:preview": "node scripts/build_preview.mjs"
   },
   "engines": { "node": ">=20" },

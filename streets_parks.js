@@ -2,7 +2,7 @@
 // pergolas, stone circles, the lake's boats, the mill ruins on the Yarkon, the clipped gardens, and the hedges along the boulevards.
 import * as THREE from 'three';
 
-export function createParks(k) { // { Bin, C, h, free, ctx, log, mids }
+export async function createParks(k) { // { Bin, C, h, free, ctx, log, mids }
   const { Bin, C, h, free, ctx, log } = k, dry = (x, y) => !ctx.inside(x, y) && ctx.gap(x, y) > 0.4;
   const disc = (B, x, y, r, z, col, r0 = 0, n = 40, a0 = 0, a1 = 6.2832) => { col = C(col); for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * i / n, b = a0 + (a1 - a0) * (i + 1) / n, P = (q, s) => [x + Math.cos(q) * s, z, -(y + Math.sin(q) * s)]; if (r0) B.quad(P(a, r0), P(a, r), P(b, r), P(b, r0), col); else B.tri([x, z, -y], P(a, r), P(b, r), col); } };
   const wall = (B, x, y, r, z, t, col, a0, a1, n = 24) => { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (i + 0.5) / n; B.box(x + Math.cos(a) * r, y + Math.sin(a) * r, 0, z, Math.abs(a1 - a0) * r / n * 1.04, t, a + Math.PI / 2, C(col).multiplyScalar(0.92 + 0.16 * h(i, r))); } };
@@ -23,6 +23,7 @@ export function createParks(k) { // { Bin, C, h, free, ctx, log, mids }
     for (const [x0, y0, x1, y1] of [[-1974.9, -1558.3, -1972.9, -1563], [-1972.9, -1563, -1973.4, -1567.6], [-1978, -1571.5, -1984.2, -1577], [-1989.6, -1581.5, -1998.8, -1578.4]]) B.box((x0 + x1) / 2, (y0 + y1) / 2, 0, 0.55, Math.hypot(x1 - x0, y1 - y0) + 0.3, 0.5, Math.atan2(y1 - y0, x1 - x0), 0xcdbd9c);
     B.done(); log.meir = 1; }
 
+  await k.ctx.yieldBatch();
   // ---- Independence Park: the curved pergola over the sea, the paved circle in the lawn, the ring of stones, playground sails, stones along the paths
   { const B = new Bin(560), pg = [[-2130, 396.2], [-2125.8, 397.2], [-2121.6, 399.4], [-2118, 402.6], [-2115.8, 406.4], [-2114.4, 410.6]]; for (let i = 1; i < pg.length; i++) { const [x0, y0] = pg[i - 1], [x1, y1] = pg[i], a = Math.atan2(y1 - y0, x1 - x0), L = Math.hypot(x1 - x0, y1 - y0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2; for (const v of [-1.5, 1.5]) { B.box(x0 - Math.sin(a) * v, y0 + Math.cos(a) * v, 0, 2.7, 0.16, 0.16, a, 0x8d9294); B.box(mx - Math.sin(a) * v, my + Math.cos(a) * v, 2.7, 2.84, L + 0.3, 0.12, a, 0x8d9294); } for (let q = 0; q < 14; q++) { const t = ((q + 0.5) / 14 - 0.5) * L; B.box(mx + Math.cos(a) * t, my + Math.sin(a) * t, 2.84, 2.92, 0.12, 3.8, a, 0x9a9384); } }
     disc(B, -2057, 362.6, 6.4, 0.03, 0xc9b996); disc(B, -2057, 362.6, 6.4, 0.034, 0xa89878, 6); for (let i = 0; i < 26; i++) { const a = i / 26 * 6.2832; rock(B, -2032.4 + Math.cos(a) * 5.2, 354.5 + Math.sin(a) * 6, 0.42, 0xc3b18c); }
@@ -32,6 +33,7 @@ export function createParks(k) { // { Bin, C, h, free, ctx, log, mids }
   // ---- Charles Clore, the inland side: the round courts, the sand arena with its steps, the steel masts of the pergolas
   { const B = new Bin(620); disc(B, -3129.7, -2641.2, 17.2, 0.02, 0x4f9a9a); disc(B, -3135.5, -2641.2, 11.4, 0.028, 0x2a5f86, 0, 30, 1.2, 5.08); disc(B, -3107.8, -2660.2, 6.8, 0.02, 0x4a78ae); disc(B, -3124.2, -2691.8, 22.4, 0.02, 0xa8906c); for (const [r, z] of [[23.4, 0.35], [24.6, 0.7], [25.8, 1.05]]) wall(B, -3124.2, -2691.8, r, z, 1.15, 0xcfc4ae, 2.75, 4.35, 30); B.done(false); log.clore = 1; }
 
+  await k.ctx.yieldBatch();
   // ---- Yarkon Park. The lake: the boat dock with blue canopies, rows of pedal boats, the raft in the middle, boats out on the water by day
   { const B = new Bin(760), F = new Bin(620), pedal = (B, x, y, a, c) => { const ca = Math.cos(a), sa = Math.sin(a); for (const v of [-0.55, 0.55]) B.box(x - sa * v, y + ca * v, 0.02, 0.38, 2.5, 0.42, a, 0xeceae4); B.box(x, y, 0.3, 0.46, 1.8, 1.2, a, c); B.box(x - ca * 0.5, y - sa * 0.5, 0.46, 0.85, 0.3, 1.1, a, 0xf1efe9); }, PC = [0xd9b23a, 0xc8452f, 0x3a6fb0, 0xf0eee8, 0x3f9a6a, 0xd9772a];
     for (const [x, y, l, w] of [[1520.6, 1269.6, 3, 8], [1524.5, 1251.6, 3.4, 7], [1522, 1241.2, 8, 6.6]]) { B.box(x, y, 2.5, 2.62, l, w, 0, 0x2f5f9e); for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box(x + u * l * 0.45, y + v * w * 0.45, 0, 2.5, 0.1, 0.1, 0, 0xb4b8ba); }
@@ -41,11 +43,13 @@ export function createParks(k) { // { Bin, C, h, free, ctx, log, mids }
     B.box(1538.6, 1289.2, 0.05, 1.0, 9.6, 2.9, -0.05, 0xf0eeea); B.box(1537.6, 1289.2, 1.0, 1.9, 5, 2.4, -0.05, 0xe2dfd8); B.box(1540.4, 1289.3, 1.9, 1.97, 3.2, 2.2, -0.05, 0xc23a34);
     B.box(1596.5, 1245, 0.05, 0.5, 10, 8.4, 0.12, 0x9b8a6e); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28; pedal(B, 1596.5 + Math.cos(a) * 6.9, 1245 + Math.sin(a) * 6.2, a, 0xf0eee8); }
     F.when = () => k.hour() > 8.5 && k.hour() < 17; for (const [x, y, a] of [[1569, 1211, 1.9], [1682, 1215, 2.3], [1759.4, 1181, 2.8], [1659, 1151, 0.6], [1597, 1199, 0.2], [1781, 1152, 0.1]]) pedal(F, x, y, a, PC[Math.floor(h(x) * 6)]); F.done(); B.done(); log.lake = 1; }
+  await k.ctx.yieldBatch();
   // The Seven Mills: broken stone walls round the mill pond, the weir of boulders across the river, the small fall
   { const B = new Bin(620), st = 0xa8977a, run = (P, w, z0, z1) => { for (let i = 1; i < P.length; i++) { const [x0, y0] = P[i - 1], [x1, y1] = P[i], L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0), n = Math.ceil(L / 1.3); for (let j = 0; j < n; j++) { const t = (j + 0.5) / n, z = z0 + (z1 - z0) * h(x0 + j, y0) ** 1.6; B.box(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0, z, L / n * 1.02, w * (0.85 + 0.3 * h(j, x1)), a, C(st).multiplyScalar(0.82 + 0.34 * h(j, y1))); } } };
     run([[1353, 990.5], [1351.6, 983], [1350, 976]], 3, 0.45, 0.62); run([[1350, 976], [1348.6, 968], [1347, 959.8]], 5, 0.5, 0.7); run([[1347, 959.8], [1362, 961], [1376, 957.6], [1388.4, 956.2]], 1.3, 0.35, 0.5); run([[1341, 975], [1348, 973]], 1.1, 0.5, 1.6); run([[1340, 966], [1347, 965]], 1.1, 0.5, 1.8); run([[1354, 981], [1366, 982.4], [1377, 982], [1388, 980.6]], 1.6, 0.3, 0.55);
     for (let i = 0; i < 230; i++) { const t = h(i, 1), v = (h(i, 2) - 0.5) * (4 + 4 * t); rock(B, 1394 + t * 44 - 0.63 * v, 985.5 + t * 37 + 0.77 * v, 0.7 + 1.0 * h(i, 3), [0xb5a88f, 0xa3967e, 0xc4b89f][i % 3], 0.24); } // flat ledges that people walk over
     for (let i = 0; i < 10; i++) B.box(1368.6 + i * 0.72, 986.6 + 0.4 * h(i), 0.05, 0.75, 0.6, 0.9, 0.1, 0xe4ebe8, -0.5, 0); B.done(); log.mills = 1; }
+  await k.ctx.yieldBatch();
   // The rock garden: a circle of cream stone with cypresses' beds in the round lawn, boulders brought from all over the country, low stone edges along the paths
   { const B = new Bin(560), R = [0xcdbf9f, 0xa39a8c, 0x8f7f6c, 0xa88a6e, 0xd8d0be, 0x6f6a66]; disc(B, 1945, 1336.4, 12.4, 0.03, 0xcdbf97); wall(B, 1945, 1336.4, 5.2, 0.45, 0.6, 0xc4b591, 2.3, 4.6, 14); wall(B, 1945, 1336.4, 12.3, 0.16, 0.35, 0xb9ab88, 0, 6.2832, 48);
     const G = ctx.data.garden, at = (f, fn) => { for (let i = 0; i < f.length; i += 2) if (dry(f[i], f[i + 1])) fn(f[i], f[i + 1], i / 2); }; let n = 0; at(G.rock, (x, y, i) => { rock(B, x, y, 0.4 + 1.0 * h(i, x) ** 2, R[Math.floor(h(x, 3) * 6)], 0.75); n++; });

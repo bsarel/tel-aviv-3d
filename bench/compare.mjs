@@ -11,6 +11,9 @@ const before = await read(a), after = await read(b);
 for (const key of ['config', 'browser', 'gpu', 'inventory']) {
   if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) throw Error('Mismatched ' + key);
 }
+if (before.trees && after.trees && JSON.stringify(before.trees) !== JSON.stringify(after.trees)) {
+  throw Error('Tree placement, picking order or appearance changed');
+}
 const metrics = (x, y, keys) => Object.fromEntries(keys.map(k => [k, [x[k], y[k]].join(' → ')]));
 for (const run of [before, after]) run.startup.navigableMs ??= run.startup.firstMs;
 console.table([metrics(before.startup, after.startup, ['navigableMs', 'dataMs', 'initMs', 'firstMs', 'calls', 'triangles'])]);

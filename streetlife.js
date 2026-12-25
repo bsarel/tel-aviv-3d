@@ -16,12 +16,20 @@ export const cloth = (u, C) => { const q = CLOTH[Math.floor(fr(u) * CLOTH.length
 export function dress(sh, i) { const [ref, a, b] = SHIRT[i]; sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#ifdef USE_INSTANCING_COLOR\n vColor = instanceColor;\n#endif');
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `if (vColor.r >= 0.0 && vMapUv.x < 0.5 && vMapUv.y < 0.5) { vec2 b = vMapUv * 2.0; vec3 s = pow(max(diffuseColor.rgb, 0.0), vec3(0.4545)); float in1 = max(step(0.325, b.x) * step(b.x, 0.675) * step(b.y, 0.9), step(${a.toFixed(2)}, b.y) * step(b.y, ${b.toFixed(2)})), sk = ${i === 1 ? '1.0 - smoothstep(0.04, 0.12, s.b - s.g)' : 'smoothstep(0.1, 0.17, s.r - s.b)'}; float l = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${ref.toFixed(3)}; diffuseColor.rgb = mix(diffuseColor.rgb, vColor * min(l, 1.5), in1 * (1.0 - sk)); }`); }
 
-export async function createStreetLife(ctx) { // world, Lit, lowq, roads, areas, blocked(x, y, tree), gap(x, y), busNear(x, y), stopNear(x, y), onCar(x, y), v
-  const get = async (f, t) => (await fetch(`mdl/${f}${ctx.v}`))[t](), low = ctx.lowq;
+export async function loadStreetModels(v) {
+  const get = async (f, t) => (await fetch(`mdl/${f}${v}`))[t]();
   const [ch, cb, ph, pb] = await Promise.all([get('cars.json', 'json'), get('cars.bin', 'arrayBuffer'), get('people.json', 'json'), get('people.bin', 'arrayBuffer')]);
-  const img = (f, flip) => new Promise((ok, no) => new THREE.TextureLoader().load(`mdl/${f}${ctx.v}`, (t) => { t.flipY = flip; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, no));
+  const img = (f, flip) => new Promise((ok, no) => new THREE.TextureLoader().load(`mdl/${f}${v}`, (t) => { t.flipY = flip; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, no));
+  const [atlas, ...skins] = await Promise.all([img('cars.webp', false), ...ph.map((_, i) => img(`person${i}.webp`, false))]);
+  return { ch, cb, ph, pb, atlas, skins };
+}
+
+export async function createStreetLife(ctx) { // world, Lit, lowq, roads, areas, blocked(x, y, tree), gap(x, y), busNear(x, y), stopNear(x, y), onCar(x, y), v
+  const { ch, cb, ph, pb, atlas, skins } = await ctx.assets;
+  ctx.assets = null;
+  const low = ctx.lowq;
   // ---- cars
-  const atlas = await img('cars.webp', false), carMat = new ctx.Lit({ map: atlas, roughness: .4 });
+  const carMat = new ctx.Lit({ map: atlas, roughness: .4 });
   carMat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'attribute float aKind; varying float vKind; varying vec3 vCp, vCd;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vKind = aKind; vCp = position; vCd = vec3(0.0);\n#ifdef USE_INSTANCING\n { vec3 cw = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz - cameraPosition; mat3 cm = mat3(instanceMatrix); vCd = vec3(dot(cw, cm[0]), dot(cw, cm[1]), dot(cw, cm[2])); }\n#endif').replace('#include <color_vertex>', 'vColor = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\n vColor = instanceColor;\n#endif');
     sh.fragmentShader = 'varying float vKind; varying vec3 vCp, vCd; float cGl = 0.0;\nfloat cBx(vec2 p, vec2 c, vec2 h, float r){ vec2 q = abs(p - c) - h + r; return 1.0 - smoothstep(-0.012, 0.012, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r); }\n' + sh.fragmentShader.replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv); float pt = clamp((tx.a * 255.0 - 128.0) / 100.0, 0.0, 1.0);
@@ -38,8 +46,10 @@ export async function createStreetLife(ctx) { // world, Lit, lowq, roads, areas,
     for (let k = 0; k < l.v; k++) { for (let q = 0; q < 3; q++) { pos[k * 3 + q] = p[k * 3 + q] / 4000; nn[k * 3 + q] = n[k * 4 + q] / 127; } kind[k] = n[k * 4 + 3]; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('uv', new THREE.BufferAttribute(u, 2, true)); g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1)); g.setIndex(new THREE.BufferAttribute(i, 1));
     const m = new THREE.InstancedMesh(g, carMat, CAP); m.count = 0; m.userData.ride = 'x'; m.userData.half = 1.35; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; m.setColorAt(0, new THREE.Color(1, 1, 1)); ctx.world.add(m); return m; }));
+  await ctx.yieldBatch();
   const PARK = new Set(['residential', 'living_street', 'unclassified', 'tertiary']), GC = 120, grid = new Map(), put = (o, x, y) => { const k = Math.floor(x / GC) * 100003 + Math.floor(y / GC); let a = grid.get(k); if (!a) grid.set(k, (a = { roads: new Set(), lots: new Set() })); return a; };
   for (const r of ctx.roads) if (r.pts) for (const p of r.pts) put(r, p[0], p[1]).roads.add(r);
+  await ctx.yieldBatch();
   for (const r of ctx.roads) if (r.pts) for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = GC / 2; s < L; s += GC / 2) put(r, a[0] + (b[0] - a[0]) * s / L, a[1] + (b[1] - a[1]) * s / L).roads.add(r); }
   for (const a of ctx.areas) if (a.k === 'parking') { const r = a.r[0]; for (let i = 0; i < r.length; i += 2) put(a, r[i], r[i + 1]).lots.add(a); }
   const mk = (x, y, yaw, id) => { const van = ctx.workAt && h(id, 31) < .34 && ctx.workAt(x, y); if (van) return [x, y, yaw, h(id, 32) < .8 ? 3 : 5, PAINT[h(id, 33) < .7 ? 0 : 2], id]; /* delivery vans and pickups where the workshops are */ const [m, p] = other(MIX[Math.floor(h(id, 3) * MIX.length)] % ch.length, TINT[Math.floor(h(id, 5) * TINT.length)]); return [x, y, yaw, m, PAINT[p], id]; };
@@ -63,7 +73,7 @@ export async function createStreetLife(ctx) { // world, Lit, lowq, roads, areas,
     const [, ux, uy, bx, by] = b, vx = -uy, vy = ux; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let i = 0; i < n; i++) { const px = r[i * 2] - bx, py = r[i * 2 + 1] - by, u = px * ux + py * uy, v = px * vx + py * vy; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); } if ((u1 - u0) * (v1 - v0) > 60000) return out;
     for (let v = v0 + 2.9, k = 0; v < v1 - 2; v += k % 2 ? 11 : 5.2, k++) for (let u = u0 + 1.6; u < u1 - 1.2; u += 2.6) { const x = bx + ux * u + vx * v, y = by + uy * u + vy * v, id = x * 1.3 + y * 2.7; if (h(id) > .66) continue; let ok = true; for (const f of [-2.5, 2.5]) for (const l of [-1, 1]) { const px = x + vx * f + ux * l, py = y + vy * f + uy * l; if (!inRing(r, px, py) || ctx.gap(px, py) < .3) ok = false; } if (ok && okCar(x, y, vx, vy) && !clash(x, y, vx, vy)) out.push(mk(x, y, Math.atan2(vy, vx) + (h(id, 4) > .5 ? Math.PI : 0) + (h(id, 7) - .5) * .06, id)); } return out; };
   // ---- people
-  const people = await Promise.all(ph.map(async (p, i) => { const tex = await img(`person${i}.webp`, false), FR = 16, n = p.v, raw = new Int16Array(pb, p.o, FR * n * 4), uv = new Uint16Array(pb.slice(p.o + FR * n * 8, p.o + FR * n * 8 + n * 4)), io = p.o + FR * n * 8 + n * 4, ix = new Uint16Array(pb.slice(io, io + p.i * 2)), d = new Float32Array(FR * n * 4);
+  const people = await Promise.all(ph.map(async (p, i) => { const tex = skins[i], FR = 16, n = p.v, raw = new Int16Array(pb, p.o, FR * n * 4), uv = new Uint16Array(pb.slice(p.o + FR * n * 8, p.o + FR * n * 8 + n * 4)), io = p.o + FR * n * 8 + n * 4, ix = new Uint16Array(pb.slice(io, io + p.i * 2)), d = new Float32Array(FR * n * 4);
     for (let k = 0; k < FR * n; k++) { d[k * 4] = raw[k * 4] / 12000; d[k * 4 + 1] = raw[k * 4 + 1] / 12000; d[k * 4 + 2] = raw[k * 4 + 2] / 12000; d[k * 4 + 3] = raw[k * 4 + 3] & 65535; }
     const vat = new THREE.DataTexture(d, n, FR, THREE.RGBAFormat, THREE.FloatType); vat.needsUpdate = true; const g = new THREE.BufferGeometry(), P0 = new Float32Array(n * 3), id = new Float32Array(n); for (let k = 0; k < n; k++) { P0[k * 3] = d[k * 4]; P0[k * 3 + 1] = d[k * 4 + 1]; P0[k * 3 + 2] = d[k * 4 + 2]; id[k] = k; }
     g.setAttribute('position', new THREE.BufferAttribute(P0, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('aId', new THREE.BufferAttribute(id, 1)); g.setIndex(new THREE.BufferAttribute(ix, 1));
