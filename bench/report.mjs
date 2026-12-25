@@ -31,6 +31,8 @@ export function renderReport(a, b, before, after, rows) {
       </div>
       ${changed ? `<p><a href="${file}.diff.png">View highlighted differences</a></p>` : ''}
       ${metrics(before.results[name], after.results[name], {
+        ...(before.results[name].shadowTriangles != null && after.results[name].shadowTriangles != null
+          ? { shadowTriangles: 'Shadow triangles / frame' } : {}),
         triangles: 'Triangles / frame', calls: 'Draw calls / frame', fps: 'FPS',
         p95: 'p95 interval (ms)', cpuMs: 'Callback (ms)', over33ms: 'Frames over 33.3 ms',
       })}

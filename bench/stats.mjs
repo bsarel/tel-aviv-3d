@@ -9,6 +9,7 @@ export function summary(records) {
     p95: round(intervals[Math.ceil(n * 0.95) - 1]),
     over33ms: intervals.filter(v => v > 1000 / 30).length,
     cpuMs: round(mean('cpu')),
+    ...(records[0]?.shadowTriangles == null ? {} : { shadowTriangles: Math.round(mean('shadowTriangles')) }),
     calls: Math.round(mean('calls')), triangles: Math.round(mean('triangles')),
   };
 }

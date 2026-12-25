@@ -27,7 +27,8 @@ for (const { name } of before.config.scenes) {
     await writeFile(join(b, name + '.diff.png'), PNG.sync.write(diff));
     process.exitCode = 1;
   }
-  rows.push({ name, ...metrics(x, y, ['fps', 'p95', 'cpuMs', 'calls', 'triangles']), changed, max });
+  rows.push({ name, ...metrics(x, y, ['fps', 'p95', 'cpuMs', 'calls', 'triangles',
+    ...(x.shadowTriangles != null && y.shadowTriangles != null ? ['shadowTriangles'] : [])]), changed, max });
 }
 console.table(rows);
 const reportPath = join(b, 'comparison.html');

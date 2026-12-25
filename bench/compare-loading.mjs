@@ -24,6 +24,10 @@ const metrics = {
   'Skipped or unfinished inputs': s => s.missed,
   'Time beyond 50 ms per frame (ms)': s => s.blockedMs,
   'Wait for next frame p95 (ms)': s => s.frameWaitMs.p95,
+  'Frame gaps of 100 ms or longer': (_, { frames }) =>
+    frames.slice(1).filter((f, i) => f.ms - frames[i].ms >= 100).length,
+  'Longest street furniture gap (ms)': (_, { frames }) =>
+    Math.max(0, ...frames.slice(1).map((f, i) => frames[i].stage.startsWith('Placing street furniture') ? f.ms - frames[i].ms : 0)),
   'Longest gap before handoff (ms)': (_, { frames }) =>
     Math.max(...frames.slice(1, -1).map((f, i) => f.ms - frames[i].ms)),
   'Final gap to detailed frame (ms)': (_, { frames }) => frames.at(-1).ms - frames.at(-2).ms,

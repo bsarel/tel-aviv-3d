@@ -36,10 +36,11 @@ export async function planFronts(ctx) { // ctx: list, shops, fronts { b, n }, wa
   const letters = new Map(ctx.fronts.b.map((r) => [r[0], r])), PG = new Set(), pk = (x, y) => Math.floor(x / 3) * 100003 + Math.floor(y / 3); for (const [x, y] of ctx.walks) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) PG.add(pk(x + i * 3, y + j * 3));
   const WK = new Map((ctx.fronts.w || []).map((r) => [r[0], r[1]])), works = []; // workshops of the register: an open shutter by day
   const KINDS = { food: 'RCI', market: 'GMI', hair: 'HP', shop: 'WJPKLFXB' }, ANY = 'WWWKLLBRCJPFGHSS';
+  await ctx.yieldBatch();
   const SV = new Set(); for (const [x, y] of ctx.served) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) SV.add(pk(x + i * 3, y + j * 3)); // streets where streets_market.js and streets3d.js already set out goods and awnings
   let processed = 0;
   for (const i of new Set([...signs.keys(), ...letters.keys(), ...WK.keys()])) {
-    if (++processed % 750 === 0) await ctx.yieldBatch();
+    if (++processed % 350 === 0) await ctx.yieldBatch();
     const b = list[i], S = signs.get(i) || [], rec = letters.get(i); if (!b || !b.pts || b.hidden || b.onRoad) continue; const all = (rec ? rec[1] : ''), market = rec && rec[2] === 2;
     if (b.flags % 2 === 1 && !licensed.has(i) && !market && all.length < 3 && !b.arc) continue; // pillars in the record outweigh one or two businesses that may be upstairs
     const drawn = b.style <= 5 || b.style === 7, base = !b.vols || b.vols[0] && (b.vols[0].pts === b.pts || b.arc) && b.vols[0].y0 === 0 && b.vols[0].sk == null, part = !base && drawn && !b.lm && !b.kind && b.vols.filter((v) => v.y0 < 1 && v.y1 > 2.6 && v.sk == null && v.pts.length <= 24 && (!v.variant || v.variant === 9)).sort((p, q) => Math.abs(area(q.pts)) - Math.abs(area(p.pts)))[0], can = drawn && (base || part) && !(b.listed && (b.listed.noshop || b.listed.vols)) && !b.lm; if (!S.length && !can) continue;
