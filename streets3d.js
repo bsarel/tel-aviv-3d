@@ -52,7 +52,16 @@ export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcl
   await ctx.yieldBatch();
   // ---- fences: printed or white hoardings round private sites, grey corrugated sheet round the light-rail works
   function fence(B, x, y, a, len, kind, id) { if (!free(x, y, a, len, 0.3, 0.35)) return 0; const grey = kind === 'g', col = kind === 'e' ? C(0x2f7a55) : grey ? C(0x9aa0a3) : C([0xdedcd5, 0xe4e2dc, 0xcfd3d2, 0x3f5a4a, 0xd9dcdc][Math.floor(h(id) * 5)]); if (grey) for (let k = 0; k < 6; k++) B.box(x + Math.cos(a) * ((k + 0.5) / 6 - 0.5) * len, y + Math.sin(a) * ((k + 0.5) / 6 - 0.5) * len, 0.08, 2.05, len / 6 * 0.98, k % 2 ? 0.05 : 0.11, a, C(0x9aa0a3).multiplyScalar(k % 2 ? 0.8 : 1)); else B.box(x, y, 0.06, 2.25, len, 0.06, a, col); B.box(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2, 0, 2.15, 0.09, 0.12, a, 0x6c6f70); return 1; }
-  { const by = new Map(); for (const [k, f] of D.fence) { const p = pairs(f), key = Math.floor(p[0][0] / 700) + '_' + Math.floor(p[0][1] / 700); let B = by.get(key); if (!B) by.set(key, (B = new Bin(900))); if (k !== 'e' && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) > 0.5) p.push(p[0]); walk(p, 2.4, (x, y, a) => { log.fence = (log.fence || 0) + fence(B, x, y, a, 2.4, k, p[0][0]); }); } for (const B of by.values()) B.done(); }
+  {
+    const by = new Map();
+    let fences = 0;
+    for (const [k, f] of D.fence) {
+      if (++fences % 16 === 0) await ctx.yieldBatch();
+      const p = pairs(f), key = Math.floor(p[0][0] / 700) + '_' + Math.floor(p[0][1] / 700); let B = by.get(key); if (!B) by.set(key, (B = new Bin(900))); if (k !== 'e' && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) > 0.5) p.push(p[0]); walk(p, 2.4, (x, y, a) => { log.fence = (log.fence || 0) + fence(B, x, y, a, 2.4, k, p[0][0]); }); }
+    await ctx.yieldBatch();
+    for (const B of by.values()) B.done();
+  }
+  await ctx.yieldBatch();
 
   // ---- Allenby: closed for the Purple Line; a new track slab in the middle, dug ground beside it, corrugated fences along both pavements
   const named = (n, cl) => ctx.R.list.filter((r) => ctx.names[r.name - 1] === n && cl.includes(ctx.rcls(r)) && r.pts && !(r.flags & 4));
@@ -87,7 +96,9 @@ export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcl
   // ---- HaMesila Park: the rails of the Jaffa to Jerusalem railway, kept flush in the path
   { const B = new Bin(500); for (const f of D.old) walk(pairs(f), 2, (x, y, a) => { if (ctx.gap(x, y) < 0.3 || ctx.inside(x, y)) return; for (const g of [-0.52, 0.52]) B.box(x - Math.sin(a) * g, y + Math.cos(a) * g, 0.02, 0.045, 2.03, 0.075, a, 0x57493f); }); B.done(false); }
 
+  await ctx.yieldBatch();
   createMarkets({ Bin, C, h, free, ctx, log, walk, time, groups });
+  await ctx.yieldBatch();
   createParks({ Bin, C, h, free, ctx, log, mids: ctx.mids, clear: ctx.clear, hour: () => time().h });
 
   // ---- only near the viewer
@@ -99,7 +110,8 @@ export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcl
   const lidGeo = (() => { const g = []; const d = (r, y, c) => g.push(tint(new THREE.CircleGeometry(r, 20).rotateX(-Math.PI / 2).translate(0, y, 0), () => c)); d(0.38, 0.008, 0x6f6e6b); d(0.33, 0.011, 0x3d3c3b); for (let i = 0; i < 5; i++) g.push(flat(0.44 - Math.abs(i - 2) * 0.09, 0.035, 0.014, 0x565553).translate(0, 0, (i - 2) * 0.1)); return mergeGeometries(g); })();
   const boxLidGeo = mergeGeometries([flat(0.98, 0.68, 0.008, 0x6a6863), flat(0.88, 0.58, 0.011, 0x8a8780), flat(0.012, 0.58, 0.014, 0x55534f)]);
   const bushGeo = (() => { const g = []; for (let i = 0; i < 15; i++) { const a = h(i, 1) * 6.28, r = 0.16 * h(i, 2), t = 0.25 + 0.5 * h(i, 3), z = 0.55 + 0.45 * h(i, 4), c = Math.cos(a), s = Math.sin(a), w = 0.075, b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute([c * r - s * w, 0, s * r + c * w, c * r + s * w, 0, s * r - c * w, c * (r + t * 0.6) + s * w * 1.5, z * 0.75, s * (r + t * 0.6) - c * w * 1.5, c * r - s * w, 0, s * r + c * w, c * (r + t * 0.6) + s * w * 1.5, z * 0.75, s * (r + t * 0.6) - c * w * 1.5, c * (r + t * 0.75) - s * w, z, s * (r + t * 0.75) + c * w], 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(Array(6).fill([c * 0.4, 0.9, s * 0.4]).flat(), 3)); const k = new Float32Array(18); for (let q = 0; q < 6; q++) { const v = (q < 2 || q === 3 ? 0.42 : 1) * (0.75 + 0.4 * h(i, 5)); k.set([v, v, v], q * 3); } b.setAttribute('color', new THREE.BufferAttribute(k, 3)); g.push(b); } return mergeGeometries(g); })();
-  const vm = new ctx.Lit({ vertexColors: true }), gm = new ctx.Lit({ vertexColors: true, side: THREE.DoubleSide }), pits = many(pitGeo, vm, cap[0]), grates = many(grateGeo, vm, cap[0]), lids = many(lidGeo, vm, cap[1]), boxes = many(boxLidGeo, vm, cap[1]), bush = cap[2] ? many(bushGeo, gm, cap[2]) : null; if (bush) bush.castShadow = false;
+  const vm = new ctx.Lit({ vertexColors: true }), gm = new ctx.Lit({ vertexColors: true, side: THREE.DoubleSide }), pits = many(pitGeo, vm, cap[0]), grates = many(grateGeo, vm, cap[0]), lids = many(lidGeo, vm, cap[1]), boxes = many(boxLidGeo, vm, cap[1]), bush = cap[2] ? many(bushGeo, gm, cap[2]) : null;
+  if (bush) bush.userData.compact = true;
   const o = new THREE.Object3D(); let lx = 1e9, ly = 1e9, was = false;
   const put = (m, x, y, rot, s = 1, sy = s, col = null) => { if (m.count >= m.instanceMatrix.count) return; o.position.set(x, 0, -y); o.rotation.set(0, rot, 0); o.scale.set(s, sy, s); o.updateMatrix(); m.setMatrixAt(m.count, o.matrix); if (col) m.setColorAt(m.count, col); m.count++; };
   const GREEN = [0x4f7a34, 0x5f8a3c, 0x3f6a34, 0x7a8a44, 0x6a7f5a, 0x86964a].map(C);

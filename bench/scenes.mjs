@@ -25,7 +25,7 @@ export async function measure({ scene, frames, warmup }) {
     const cpu = performance.now() - start;
     if (i > 0) {
       const { calls, triangles } = renderer.info.render;
-      records.push({ interval: start - previous, cpu, calls, triangles });
+      records.push({ interval: start - previous, cpu, calls, triangles, shadowTriangles: window.shadowTriangles });
     }
     previous = start;
   }

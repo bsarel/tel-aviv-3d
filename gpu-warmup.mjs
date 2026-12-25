@@ -2,12 +2,12 @@ import * as THREE from 'three';
 
 // Borrow leaf references without changing parents or the live draw order.
 // A zero-length draw still binds index, vertex and instance buffers in r160.
-function upload(renderer, stage, camera, target, meshes) {
+function upload(renderer, stage, camera, target, meshes, depth = false) {
   const previous = renderer.getRenderTarget(), ranges = new Map(), culled = [];
   const lights = stage.children.length;
   const shadows = renderer.shadowMap.autoUpdate;
   try {
-    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.autoUpdate = depth;
     renderer.setRenderTarget(target);
     for (const m of meshes) {
       if (m.frustumCulled) culled.push(m);
@@ -45,8 +45,19 @@ export async function warmGPU(renderer, scene, camera, sun, post, tick, uniforms
   for (const u of uniforms) for (const v of Object.values(u)) collect(v.value);
   scene.traverseVisible(m => {
     if (m.isLight) stage.children.push(m);
-    if (!m.geometry || !m.material || m.children.length || (m.count === 0 && m.frustumCulled)) return;
+    if (!m.geometry || !m.material || (m.count === 0 && m.frustumCulled)) return;
     if (m.frustumCulled && !view.intersectsObject(m) && !(m.castShadow && shadow.intersectsObject(m))) return;
+    // Roads can own a lower beach mesh. Stage that child separately so
+    // neither its geometry nor its draw range escapes the batch budget.
+    if (m.children.length) {
+      if (!m.isMesh || m.isInstancedMesh) return;
+      const leaf = new THREE.Mesh(m.geometry, m.material);
+      leaf.matrixWorld.copy(m.matrixWorld);
+      leaf.castShadow = m.castShadow;
+      leaf.receiveShadow = m.receiveShadow;
+      leaf.customDepthMaterial = m.customDepthMaterial;
+      m = leaf;
+    }
     meshes.push(m);
     let compile = false;
     for (const mat of [].concat(m.material)) {
@@ -77,7 +88,21 @@ export async function warmGPU(renderer, scene, camera, sun, post, tick, uniforms
       }
       await tick();
     }
+    await Promise.all(pending);
     let start = performance.now();
+    // r160 installs uniforms injected by onBeforeCompile on the material
+    // properties. The basic mobile upload pass never visits those textures.
+    for (const m of programs) {
+      for (const mat of [].concat(m.material)) {
+        const props = renderer.properties?.get(mat);
+        if (!post) props?.currentProgram?.getUniforms();
+        for (const u of Object.values(props?.uniforms || {})) collect(u.value);
+      }
+      if (performance.now() - start > 4) {
+        await tick();
+        start = performance.now();
+      }
+    }
     for (const t of textures) {
       renderer.initTexture(t);
       if (performance.now() - start > 4) {
@@ -85,7 +110,6 @@ export async function warmGPU(renderer, scene, camera, sun, post, tick, uniforms
         start = performance.now();
       }
     }
-    await Promise.all(pending);
     const seen = new Set();
     let batch = [], bytes = 0;
     for (const m of meshes) {
@@ -107,6 +131,19 @@ export async function warmGPU(renderer, scene, camera, sun, post, tick, uniforms
       bytes += size;
     }
     if (batch.length) upload(renderer, stage, camera, target, batch);
+
+    // Compile the depth variants and allocate the real light target while
+    // the preview still owns the canvas. The first city draw refreshes it.
+    const casters = new Map();
+    for (const m of meshes) {
+      if (!m.castShadow) continue;
+      const key = [m.customDepthMaterial?.id, m.isInstancedMesh, m.material.side].join('/');
+      if (!casters.has(key)) casters.set(key, m);
+    }
+    if (casters.size) {
+      await tick();
+      upload(renderer, stage, camera, target, [...casters.values()], true);
+    }
   } finally {
     stage.children.length = 0;
     stage.overrideMaterial?.dispose();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { treeVisibility } from '../tree-visibility.mjs';
+import { closeVisibility } from '../close-visibility.mjs';
 import { warmGPU } from '../gpu-warmup.mjs';
 
 function setup() {
@@ -19,6 +19,7 @@ test('tree draw preserves original order, colour and off-camera shadow casters',
   const { scene, camera, sun } = setup();
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 8);
   mesh.userData.kind = 'tree-near';
+  mesh.castShadow = true;
   scene.add(mesh);
   const xs = [30, 10, 40, 0, 50, 60, 70, 80];
   xs.forEach((x, i) => {
@@ -26,7 +27,7 @@ test('tree draw preserves original order, colour and off-camera shadow casters',
     mesh.setColorAt(i, new THREE.Color(i, 0, 0));
   });
   const { instanceMatrix, instanceColor } = mesh;
-  const render = treeVisibility(scene, camera, sun);
+  const render = closeVisibility(scene, camera, sun);
   const check = indices => {
     assert.equal(mesh.count, indices.length);
     indices.forEach((id, n) => {
@@ -100,19 +101,57 @@ for (const post of [false, true]) {
   });
 }
 
+test('GPU staging isolates nested meshes and warms depth without drawing city triangles', async () => {
+  const { scene, camera, sun } = setup();
+  const material = new THREE.MeshBasicMaterial();
+  const road = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  const beach = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+  road.castShadow = true;
+  road.add(beach);
+  scene.add(road);
+  const texture = new THREE.Texture({ width: 1, height: 1 });
+  const textures = [], passes = [];
+  let target = null;
+  function restored() {
+    assert.equal(road.parent, scene);
+    assert.equal(beach.parent, road);
+    assert.equal(target, null);
+    assert.equal(renderer.shadowMap.autoUpdate, true);
+    for (const m of [road, beach]) assert.equal(m.geometry.drawRange.count, Infinity);
+  }
+  const renderer = {
+    properties: { get: () => ({ uniforms: { custom: { value: texture } } }) },
+    shadowMap: { autoUpdate: true },
+    getRenderTarget: () => target,
+    setRenderTarget: t => { target = t; },
+    async compileAsync() {},
+    initTexture(t) { textures.push(t); },
+    render(stage) {
+      const meshes = stage.children.filter(m => m.isMesh);
+      assert.ok(meshes.every(m => !m.children.length && m.geometry.drawRange.count === 0));
+      passes.push([this.shadowMap.autoUpdate, ...meshes.map(m => m.geometry.type)]);
+    },
+  };
+  await warmGPU(renderer, scene, camera, sun, false, restored, []);
+  restored();
+  assert.deepEqual(textures, [texture]);
+  assert.deepEqual(passes, [[false, 'BoxGeometry', 'PlaneGeometry'], [true, 'BoxGeometry']]);
+});
+
 test('wind margin retains near leaves just outside the camera', () => {
   const { scene, camera, sun } = setup();
   camera.position.y = 10;
   const geometry = new THREE.BoxGeometry(.1, .1, .1).translate(0, 10, 0);
   const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 8);
   mesh.userData.kind = 'tree-near';
+  mesh.castShadow = true;
   mesh.frustumCulled = false;
   scene.add(mesh);
   for (let i = 0; i < 8; ++i) {
     mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(-2.16 - i, 0, 0));
     mesh.setColorAt(i, new THREE.Color());
   }
-  const render = treeVisibility(scene, camera, sun);
+  const render = closeVisibility(scene, camera, sun);
   render(() => assert.equal(mesh.count, 1));
   render(() => assert.equal(mesh.count, 1));
   assert.equal(mesh.count, 8);

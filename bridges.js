@@ -10,17 +10,22 @@ const TUNNEL = new Set([14330, 753]); // Shtrit and Wallenberg Streets, which pa
 const DROP = new Set([28486]); // flat pieces that would run across the tracks
 const NODRAW = new Set([4611, 13724, 21967, 3260, 13406, 12775, 1832, 30226, 14767, 14768, 14769]); // drawn as buildings (HaShalom, Savidor, HaHagana), as their own model (Yehudit Bridge), or not built in the data
 
-export function createBridges(ctx) { // { J, roads, rails, cls(r), street(c), walk(c), drive(c) }
+export async function createBridges(ctx) { // { J, roads, rails, cls(r), street(c), walk(c), drive(c) }
   for (const r of ctx.roads) if (r.i === 18821 && r.pts) { const p = r.pts, a = p[0], b = p[p.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); r.pts = p.map(([x, y]) => [x - (b[1] - a[1]) / l * 2.2, y + (b[0] - a[0]) / l * 2.2]); } // the footway of the Begin Road bridge is mapped on its kerb; the pavement of the aerial (2022) and the measured kerb lie 2 m further out
   const H = setDecks(ctx.J, ctx.roads, ctx.rails, (r) => ctx.street(ctx.cls(r)) || ctx.cls(r) === 'service'), { ways, byRoad, byRail, floor, floorAt, groundAt, segs, hit, h } = H, hidden = new Set(), hole = (x, y) => H.near(x, y) && groundAt(x, y) < -0.05;
   // ---- whatever else reaches over the channel stays at street level as a deck
-  const step4 = (p) => H.dens(p, 4); for (const r of ctx.roads) { if (byRoad.has(r.i) || (r.flags & 4) || !r.pts) continue; const c = ctx.cls(r), drive = ctx.drive(c), foot = ctx.walk(c) || c === 'cycleway'; if (!drive && !foot) continue; if (!r.pts.some((p) => H.near(p[0], p[1])) && !step4(r.pts).some((p) => H.near(p[0], p[1]))) continue; const p = step4(r.pts), inn = p.map((q) => hole(q[0], q[1])), n = inn.filter(Boolean).length; if (!n) continue;
+  const step4 = (p) => H.dens(p, 4);
+  for (const r of ctx.roads) {
+    if (r.i % 10000 === 0) await ctx.yieldBatch();
+    if (byRoad.has(r.i) || (r.flags & 4) || !r.pts) continue; const c = ctx.cls(r), drive = ctx.drive(c), foot = ctx.walk(c) || c === 'cycleway'; if (!drive && !foot) continue; if (!r.pts.some((p) => H.near(p[0], p[1])) && !step4(r.pts).some((p) => H.near(p[0], p[1]))) continue; const p = step4(r.pts), inn = p.map((q) => hole(q[0], q[1])), n = inn.filter(Boolean).length; if (!n) continue;
     if (NODRAW.has(r.i)) { hidden.add(r.i); if (r.i === 13406) byRoad.set(r.i, H.add({ id: r.i, kind: 5, br: 1, pts: p, z: p.map(() => 0), w: 8, hw: 5, over: true, str: true, foot: false, own: true })); continue; } const up = (r.flags & 2) || r.layer > 0, ends = inn[0] + inn[p.length - 1]; if (foot ? !up && ends : ends === 2 && !up) { hidden.add(r.i); continue; } // a yard road or a platform path down on the floor
     r.pts = p; r._ln = null; const str = ctx.street(c) || c === 'service', w = { id: r.i, kind: 5, br: 1, pts: p, z: p.map(() => 0), w: r.w, hw: str ? r.w / 2 + (c === 'service' ? 0.8 : 3) : r.w / 2 + 0.45, over: true, str, foot: !str }; byRoad.set(r.i, H.add(w)); }
   // the covered part between the two ramps (OpenStreetMap 31650635): lines 2, 44, 108, 178, 208, 242 and 258 run through it by their own route shapes. It opens no hole and is not drawn; it only keeps whoever drives through at its depth
   const TUBE = [[3166, 2177.9], [3189.5, 2183.2], [3202, 2185.2], [3216.2, 2186.7], [3232.8, 2186.8]]; if (byRoad.has(14330) && byRoad.has(753)) { const p = step4(TUBE), z = byRoad.get(753).z[0]; H.add({ id: -31650635, kind: 0, br: 0, pts: p, z: p.map(() => z), w: 6.5, hw: 4.55, over: true, str: false, foot: false, tube: true }); }
   // the roads and tracks that stay on the ground, where they pass near a bridge: whoever drives on them is not lifted by the deck above
-  for (const r of ctx.roads) { if (byRoad.has(r.i) || (r.flags & 4) || !r.pts || !(ctx.drive(ctx.cls(r)) || ctx.walk(ctx.cls(r)) || ctx.cls(r) === 'cycleway')) continue; H.addFlat(r.pts, r.w, !ctx.drive(ctx.cls(r))); } ctx.rails.forEach((rl, i) => { if (byRail.has(i) || rl.tunnel) return; const p = []; for (let k = 0; k < rl.p.length; k += 2) p.push([rl.p[k], rl.p[k + 1]]); H.addFlat(p, 2.6, true); });
+  for (const r of ctx.roads) {
+    if (r.i % 10000 === 0) await ctx.yieldBatch();
+    if (byRoad.has(r.i) || (r.flags & 4) || !r.pts || !(ctx.drive(ctx.cls(r)) || ctx.walk(ctx.cls(r)) || ctx.cls(r) === 'cycleway')) continue; H.addFlat(r.pts, r.w, !ctx.drive(ctx.cls(r))); } ctx.rails.forEach((rl, i) => { if (byRail.has(i) || rl.tunnel) return; const p = []; for (let k = 0; k < rl.p.length; k += 2) p.push([rl.p[k], rl.p[k + 1]]); H.addFlat(p, 2.6, true); });
   // ---- which road a vertex of the flat layers belongs to
   let owner = null, S0 = null; const from = new Map(); function own(strips, o) { S0 = strips; for (const k in strips) { const S = strips[k]; if (!S.own) S.own = []; while (S.own.length < S.n) S.own.push(owner); } owner = o; }
   const zOn = (w, x, y) => { let b = 1e9, z = 0; for (const id of segs(x, y)) if (ways[id >> 12] === w && hit(id, x, y, 4)) { const s = Math.abs(h.l) + h.e * 3; if (s < b) { b = s; z = h.z; } } if (b < 1e9) return z; for (let i = 0; i < w.pts.length; i++) { const d = Math.hypot(w.pts[i][0] - x, w.pts[i][1] - y); if (d < b) { b = d; z = w.z[i]; } } return z; };
@@ -85,7 +90,11 @@ export function createBridges(ctx) { // { J, roads, rails, cls(r), street(c), wa
     const flat = new Map(); for (const r of ctx.roads) { if (byRoad.has(r.i) || (r.flags & 4) || !r.pts || !ctx.drive(ctx.cls(r))) continue; for (let i = 0; i + 1 < r.pts.length; i++) { const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1]; const m = r.w / 2 + 2; for (let u = Math.floor((Math.min(ax, bx) - m) / 40); u <= Math.floor((Math.max(ax, bx) + m) / 40); u++) for (let v = Math.floor((Math.min(ay, by) - m) / 40); v <= Math.floor((Math.max(ay, by) + m) / 40); v++) { const k = u * 100003 + v; let a = flat.get(k); if (!a) flat.set(k, (a = [])); a.push([ax, ay, bx, by, r.w / 2]); } } }
     const onFlat = (x, y, m) => { for (const [ax, ay, bx, by, hw] of flat.get(Math.floor(x / 40) * 100003 + Math.floor(y / 40)) || []) { const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)); if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < hw + m) return true; } return false; };
     await B.yieldBatch();
-    const piers = []; for (const w of ways) { if (w.own) continue; let s = 0, last = -8; const gap = w.foot ? 16 : 19; for (let k = 0; k < w.d.length; k++) { const [ux, uy, L] = w.d[k]; for (let u = 0; u < L; u += 1.5, s += 1.5) { if (s - last < gap) continue; const x = w.pts[k][0] + ux * u, y = w.pts[k][1] + uy * u, z = w.z[k] + (w.z[k + 1] - w.z[k]) * u / L; if (!isOpen(w, x, y, z)) continue; const cols = w.hw > 6 ? [-0.62, 0, 0.62] : w.hw > 3.2 ? [-0.5, 0.5] : [0], r = w.foot ? 0.3 : w.rail ? 0.65 : 0.55, Q = cols.map((c) => [x - uy * c * w.hw, y + ux * c * w.hw]);
+    const piers = [];
+    let checked = 0;
+    for (const w of ways) {
+      if (++checked % 100 === 0) await B.yieldBatch();
+      if (w.own) continue; let s = 0, last = -8; const gap = w.foot ? 16 : 19; for (let k = 0; k < w.d.length; k++) { const [ux, uy, L] = w.d[k]; for (let u = 0; u < L; u += 1.5, s += 1.5) { if (s - last < gap) continue; const x = w.pts[k][0] + ux * u, y = w.pts[k][1] + uy * u, z = w.z[k] + (w.z[k + 1] - w.z[k]) * u / L; if (!isOpen(w, x, y, z)) continue; const cols = w.hw > 6 ? [-0.62, 0, 0.62] : w.hw > 3.2 ? [-0.5, 0.5] : [0], r = w.foot ? 0.3 : w.rail ? 0.65 : 0.55, Q = cols.map((c) => [x - uy * c * w.hw, y + ux * c * w.hw]);
           if (Q.some((q) => lanes(q[0], q[1], r + 0.7, z) || (groundAt(q[0], q[1], w) > -0.1 && onFlat(q[0], q[1], r + 0.5)) || B.inside(q[0], q[1]) || piers.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.6))) continue; const T = w.foot ? 0.55 : 1.05; let ok = true; for (const q of Q) { const g = groundAt(q[0], q[1], w); if (z - g < 2) ok = false; } if (!ok) continue; last = s; for (const q of Q) { const f = floorAt(q[0], q[1]), g = groundAt(q[0], q[1], w) - (f && f.band === 3 ? 1.7 : 0.2); post('conc', q[0], q[1], g, z - T, r, false, 10); piers.push([q[0], q[1], g]); st.piers++; } if (cols.length > 1 || w.foot) box('conc', [x - uy * w.hw * 0.86, y + ux * w.hw * 0.86, z], [x + uy * w.hw * 0.86, y - ux * w.hw * 0.86, z], r * 2.2, -T + 0.02, -T - 0.75); } } }
     // ---- Yehudit Bridge, off the aerial of 2022: a white spine that springs from both corners at either end, meets over the middle and carries the
     // two walkways, which swell out south of it in the west and north of it in the east, on curved ribs. Heights and rib spacing by eye from published pictures
@@ -154,8 +163,31 @@ export function createBridges(ctx) { // { J, roads, rails, cls(r), street(c), wa
       for (let k = 0; k < w.d.length; k++) { const [ux, uy, l] = w.d[k]; s += l; if (s < 19 || w.z[k] < 2.2) continue; const o = (w.hw - 0.42) * e, x = w.pts[k][0] - uy * o, y = w.pts[k][1] + ux * o, z = w.z[k]; if (floorAt(x, y, 1)) continue; let bad = false; for (const id of segs(x, y)) { const v = ways[id >> 12]; if (v !== w && hit(id, x, y, 0.4) && h.z > z - 1.5) bad = true; } if (bad || deckL.some((q) => Math.hypot(q[0] - x, q[1] - y) < 24)) continue; s = -19; deckL.push([x, y, z, uy * e, -ux * e]); } } return deckL; };
   let holeM = null; const nearM = [];
   // lamp masts of the motorway: a pole with an arm over the lanes every 40 m along the inner barriers
-  function masts(L, cone, ok) { let n = 0; const far = (x, y, d) => { for (const l of L.list) if (Math.abs(l[0] - x) < d && Math.abs(l[1] - y) < d) return false; return true; };
-    for (const w of ways) if (w.str && w.hw > 5) { let s = 0, last = -14; for (let k = 0; k < w.d.length; k++) { const [ux, uy, l] = w.d[k]; s += l; if (s - last < 27 || !(w.over ? hole(w.pts[k][0], w.pts[k][1]) : w.z[k] > 1)) continue; for (const sd of [1, -1]) { const o = (w.hw - 0.55) * sd, x = w.pts[k][0] - uy * o, y = w.pts[k][1] + ux * o; if (segs(x, y).some((id) => ways[id >> 12] !== w && ways[id >> 12].str && hit(id, x, y, 0.5)) || !far(x, y, 12) || !ok(x, y, true)) continue; const rot = Math.atan2(-ux * sd, uy * sd); L.list.push([x, y, rot, cone, 1, 9, '', -1]); L.pos.push(x + Math.cos(rot) * 1.6, 8.95, -(y + Math.sin(rot) * 1.6)); L.size.push(11); n++; last = s; } } } // on the bridges that carry a street
+  function masts(L, cone, ok) {
+    let n = 0;
+    // Index existing lamps and every accepted mast before the next query.
+    // Keep the original square exclusion zone, including its open boundary.
+    const nearby = new Map(), cell = x => Math.floor(x / 12);
+    function index(x, y) {
+      const key = cell(x) * 100003 + cell(y);
+      let bucket = nearby.get(key);
+      if (!bucket) nearby.set(key, bucket = []);
+      bucket.push(x, y);
+    }
+    for (const l of L.list) index(l[0], l[1]);
+    function far(x, y, d) {
+      for (let i = cell(x - d); i <= cell(x + d); i++) {
+        for (let j = cell(y - d); j <= cell(y + d); j++) {
+          const bucket = nearby.get(i * 100003 + j);
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k += 2) {
+            if (Math.abs(bucket[k] - x) < d && Math.abs(bucket[k + 1] - y) < d) return false;
+          }
+        }
+      }
+      return true;
+    }
+    for (const w of ways) if (w.str && w.hw > 5) { let s = 0, last = -14; for (let k = 0; k < w.d.length; k++) { const [ux, uy, l] = w.d[k]; s += l; if (s - last < 27 || !(w.over ? hole(w.pts[k][0], w.pts[k][1]) : w.z[k] > 1)) continue; for (const sd of [1, -1]) { const o = (w.hw - 0.55) * sd, x = w.pts[k][0] - uy * o, y = w.pts[k][1] + ux * o; if (segs(x, y).some((id) => ways[id >> 12] !== w && ways[id >> 12].str && hit(id, x, y, 0.5)) || !far(x, y, 12) || !ok(x, y, true)) continue; const rot = Math.atan2(-ux * sd, uy * sd); index(x, y); L.list.push([x, y, rot, cone, 1, 9, '', -1]); L.pos.push(x + Math.cos(rot) * 1.6, 8.95, -(y + Math.sin(rot) * 1.6)); L.size.push(11); n++; last = s; } } } // on the bridges that carry a street
     for (const q of floor) for (let i = 1; i < q.n - 1; i += 4) for (const [g, s] of [[1, 1], [6, -1]]) { const o = q.b[i][g] - 0.35 * s, x = q.x[i] + q.nx[i] * o, y = q.y[i] + q.ny[i] * o; let bad = false; for (const id of segs(x, y)) if (hit(id, x, y, 2)) { if (Math.abs(h.l) < ways[id >> 12].w / 2 + 0.3 || h.z > q.f[i] + 2) bad = true; } if (bad || !ok(x, y)) continue; const rot = Math.atan2(q.ny[i] * s, q.nx[i] * s), H1 = 10; L.list.push([x, y, rot, cone, 1, H1, '', -1]); L.pos.push(x + Math.cos(rot) * 1.6, H1 - 0.05, -(y + Math.sin(rot) * 1.6)); L.size.push(12.5); n++; }
     for (let k = 0; k < L.size.length; k++) { const x = L.pos[k * 3], y = -L.pos[k * 3 + 2]; if (H.near(x, y)) L.pos[k * 3 + 1] += H.stand(x, y, O)[0]; } for (const [x, y, z, ax, ay] of deckLamps()) { (L.deck = L.deck || new Map()).set(L.size.length, [x + ax * 5.6, z + 0.12, -(y + ay * 5.6), 6]); /* its pool lies on the deck and ends at the parapet */ L.pos.push(x + ax * 1.7, z + 9.9, -(y + ay * 1.7)); L.size.push(12.5); n++; } return n; }
   // stations drawn by other modules as if the tracks lay at street level: their parts move with the floor

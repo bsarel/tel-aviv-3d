@@ -20,7 +20,7 @@ export function lampPostGeometry() { // a tapered post, an arm over the road and
 
 
 // ctx: { world, tgrid, TCELL, lamps: [[x, y, rot]], lowq }
-export function createNear(ctx) {
+export async function createNear(ctx) {
   const RW = ctx.lowq ? 40 : 150, /* trees of a closed wood: full crowns only close by */ R = ctx.lowq ? 70 : 300, RL = ctx.lowq ? 120 : 260, RH = ctx.lowq ? 0 : 75; // full models within RH, lighter ones to R
   const uTime = { value: 0 };
   const uLeaf = { value: leafSheet() }, sway = `if (uv.x < 0.0) { float tk = length(instanceMatrix[0].xyz); transformed.xz *= mix(pow(max(tk, 1.0), -0.6), 1.0, smoothstep(1.2, 3.2, position.y)); } /* a trunk does not thicken as fast as its crown spreads */ { float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23, hgt = max(0.0, position.y - 2.2);
@@ -42,7 +42,9 @@ export function createNear(ctx) {
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   leafDepth.onBeforeCompile = (sh) => { sh.uniforms.uTime = uTime; sh.uniforms.uLeaf = uLeaf; sh.vertexShader = 'uniform float uTime; varying vec2 vLuv;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n ${sway}`); sh.fragmentShader = 'varying vec2 vLuv; uniform sampler2D uLeaf;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (vLuv.x >= 0.0 && texture2D(uLeaf, vLuv).a < 0.45) discard;'); };
   const field = (density, CAP) => nearModels(density).map((g) => { const m = new THREE.InstancedMesh(g, leafMat, CAP); m.count = 0; m.castShadow = true; m.frustumCulled = false; m.customDepthMaterial = leafDepth; m.receiveShadow = true; m.userData.kind = 'tree-near'; ctx.world.add(m); return m; });
-  const mid = field(ctx.lowq ? 0.22 : 0.3, ctx.lowq ? 160 : 900), full = RH ? field(1, 220) : mid, meshes = RH ? [...mid, ...full] : mid;
+  const mid = field(ctx.lowq ? 0.22 : 0.3, ctx.lowq ? 160 : 900);
+  await ctx.yieldBatch();
+  const full = RH ? field(1, 220) : mid, meshes = RH ? [...mid, ...full] : mid;
   const postMesh = new THREE.InstancedMesh(lampPostGeometry(), new ctx.Lit({ vertexColors: true }), ctx.lowq ? 200 : 700); postMesh.count = 0; postMesh.castShadow = !ctx.lowq; postMesh.frustumCulled = false; ctx.world.add(postMesh);
   const LC = 64, lgrid = new Map(); for (const l of ctx.lamps) { const k = Math.floor(l[0] / LC) * 100003 + Math.floor(l[1] / LC); let a = lgrid.get(k); if (!a) lgrid.set(k, (a = [])); a.push(l); }
   const dummy = new THREE.Object3D(), zero = new THREE.Matrix4().makeScale(0, 0, 0), tint = new THREE.Color();

@@ -26,11 +26,17 @@ export function shapeKirya({ B, VAR, log, roofC }) {
   for (const i of LA.kiosks) set(i, null, () => [], { h: 5.7 }); // drawn panel by panel below
   shapeSarona({ B, VAR, roofC, log }); shapeAzrieli({ B, VAR, roofC, log }); shapeTowers({ B, VAR, roofC, log }); shapeStreet({ B, VAR, roofC, log });
 }
-export function plantKirya(tiles, getTile) { // ground rebuilt after the tree survey: its trees go, the ones in the photographs come
+export async function plantKirya(tiles, getTile, tick) { // ground rebuilt after the tree survey: its trees go, the ones in the photographs come
   const inR = (x, y, r) => x > r[0] && x < r[2] && y > r[1] && y < r[3]; let out = 0;
   for (const t of tiles.values()) { const n = t.trees.length; if (!n) continue; t.trees = t.trees.filter((q) => !CLEAR.some((r) => inR(q[0], q[1], r))); out += n - t.trees.length; }
   for (const t of tiles.values()) for (const q of t.trees) if (q[0] > -1017 && q[0] < -832) { const m = laneMid(q[0]); if (q[1] > m + 2 && q[1] < m + 8.2) q[1] = m + 8.4 + (Math.abs(q[0]) % 1) * .5; } // the trees of HaArba'a Street stand behind the cycle lane
-  for (const t of tiles.values()) for (const q of t.trees) for (const [x0, y0, x1, y1] of SARONA.lanes) if (inR(q[0], q[1], [x0 - .5, y0 - .5, x1 + .5, y1 + .5])) { if (x1 - x0 < y1 - y0) q[0] = q[0] < (x0 + x1) / 2 ? x0 - 1.1 : x1 + 1.1; else q[1] = q[1] < (y0 + y1) / 2 ? y0 - 1.1 : y1 + 1.1; } // the lanes of Sarona are clear paving, their trees stand in the beds beside them
+  let batch = 0;
+  for (const t of tiles.values()) {
+    if (++batch % 100 === 0) await tick();
+    for (const q of t.trees) for (const [x0, y0, x1, y1] of SARONA.lanes) {
+      if (!(q[0] > x0 - .5 && q[0] < x1 + .5 && q[1] > y0 - .5 && q[1] < y1 + .5)) continue;
+      if (x1 - x0 < y1 - y0) q[0] = q[0] < (x0 + x1) / 2 ? x0 - 1.1 : x1 + 1.1; else q[1] = q[1] < (y0 + y1) / 2 ? y0 - 1.1 : y1 + 1.1; } // the lanes of Sarona are clear paving, their trees stand in the beds beside them
+  }
   for (const [x, y, sp] of [...TREES, ...COURT.map(([a, b]) => [a, b, 0])]) getTile(x, y).trees.push([x, y, sp, 1]); return { out, in: TREES.length };
 }
 
@@ -136,7 +142,15 @@ export async function createKirya(ctx) { // { world, Lit, grain, LAYER, surface,
       if (k.hole) { const [hx, hy, ha] = k.hole, u = [-Math.sin(ha), Math.cos(ha)], n = [Math.cos(ha) * .05, Math.sin(ha) * .05], q = (r, i, d) => [hx + n[0] * d + u[0] * Math.cos(i / 20 * 6.2832) * r, hy + n[1] * d + u[1] * Math.cos(i / 20 * 6.2832) * r, 1.45 + Math.sin(i / 20 * 6.2832) * r]; for (let i = 0; i < 20; i++) { S.quad(q(.62, i, 1), q(.62, i + 1, 1), q(.46, i + 1, 2), q(.46, i, 2), 0xb98a52); S.tri(q(0, 0, 1), q(.47, i, 1), q(.47, i + 1, 1), 0x4a3a2a); } } }
     put(S, M.hard, { near: 420 }); put(L, M.leaf, { near: lowq ? 120 : 320, cast: !lowq }); put(gl, M.glow, { near: 420, cast: false }); put(W, M.water, { cast: false });
   }
-  ctx.solidAt = (x, y) => solid.some((r) => hit(r, x, y)); buildSarona({ ctx, M, flat, R, put, solid, lampsAt }); buildAzrieli({ ctx, M, flat, R, put, solid }); buildTowers({ ctx, M, flat, R, put, solid, lampsAt }); buildStreet({ ctx, M, flat, R, put, solid, lampsAt });
+  ctx.solidAt = (x, y) => solid.some((r) => hit(r, x, y));
+  await ctx.yieldBatch();
+  buildSarona({ ctx, M, flat, R, put, solid, lampsAt });
+  await ctx.yieldBatch();
+  buildAzrieli({ ctx, M, flat, R, put, solid });
+  await ctx.yieldBatch();
+  buildTowers({ ctx, M, flat, R, put, solid, lampsAt });
+  await ctx.yieldBatch();
+  buildStreet({ ctx, M, flat, R, put, solid, lampsAt });
   await ctx.yieldBatch();
   // Sarona at eye level: planted beds behind low stone walls on the sides that look onto a lane, and the warm floodlights on the house walls
   let wash = null; { const S = new Bag(), L = new Bag(), q = [], u = [], lanes = SARONA.lanes, nearLane = (x, y) => Math.min(...lanes.map(([x0, y0, x1, y1]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1))));

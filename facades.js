@@ -3,7 +3,7 @@
 // are; this puts solid things exactly on them. Built per building once, drawn only near the viewer.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bayOf } from './fronts.js?v=4';
+import { bayOf } from './fronts.js?v=5';
 import { laundryGeometry, lampGlow, FACT } from './entrances.js?v=10';
 
 const fr = (x) => x - Math.floor(x), h1 = (n) => fr(Math.sin(n) * 43758.5453123);
@@ -52,7 +52,7 @@ function kits() {
 export function createFacades(ctx) { // ctx: world, Lit, grain(mat), cells(x, y, r) -> buildings, street(x, y) -> asphalt nearby, blocked(x, y) -> cannot stand there, lowq
   const R = ctx.lowq ? 55 : 150, CAP = ctx.lowq ? { mid: 200, capR: 160, capL: 160, louvreFar: 200, solid: 260, rail: 260, pane: 200, frame: 0, shutter: 500, ac: 260, awning: 80, crates: 20, rack: 12, plant: 120, pipe: 160 } : { mid: 1500, capR: 900, capL: 900, louvre: 900, louvreFar: 2600, screen: 420, leafs: 1500, strip: 700, laundry: 240, solid: 2600, rail: 2600, pane: 2200, frame: 9000, shutter: 6000, ac: 2600, awning: 700, crates: 150, rack: 90, plant: 1500, pipe: 1400 };
   const mat = lampGlow(ctx.grain(new ctx.Lit({ vertexColors: true }))), cloth = lampGlow(new ctx.Lit({ vertexColors: true, side: THREE.DoubleSide })), K = kits(), M = {};
-  for (const k in K) { if (!CAP[k]) continue; const m = new THREE.InstancedMesh(K[k], k === 'awning' || k === 'plant' || k === 'laundry' || k === 'louvre' ? cloth : mat, CAP[k]); m.count = 0; m.castShadow = !/frame|pipe|strip|screen|leafs|louvre|laundry|plant/.test(k); m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; m.setColorAt(0, new THREE.Color(1, 1, 1)); ctx.world.add(m); M[k] = m; }
+  for (const k in K) { if (!CAP[k]) continue; const m = new THREE.InstancedMesh(K[k], k === 'awning' || k === 'plant' || k === 'laundry' || k === 'louvre' ? cloth : mat, CAP[k]); m.count = 0; m.castShadow = !/frame|pipe|strip|screen|leafs|louvre|laundry|plant/.test(k); m.receiveShadow = true; m.frustumCulled = false; m.userData.compact = true; m.raycast = () => {}; m.setColorAt(0, new THREE.Color(1, 1, 1)); ctx.world.add(m); M[k] = m; }
   const cache = new Map(), o = new THREE.Object3D(), C = new THREE.Color(), srgb = (c) => { C.setRGB(c[0], c[1], c[2]); return [C.r, C.g, C.b]; };
   function build(b) {
     const out = [], st = b.style, seed = b.seed / 255, add = (k, x, y, z, yaw, sx, sy, c, sz = 1) => { o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.scale.set(sx, sy, sz); o.updateMatrix(); out.push([k, x, -z, new Float32Array(o.matrix.elements), c]); };

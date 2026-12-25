@@ -1,27 +1,37 @@
+import { shadowRegion } from './shadow-region.mjs?v=1';
 import * as THREE from 'three';
 
-// Close views see only a small part of each tree tile. Keep the original
-// instance indices for picking, LOD selection and swapping near/far models.
-// Only the draw uses a compact, order-preserving subset.
-export function treeVisibility(world, camera, sun) {
+// Compact only rigid, world-space batches with matrix and colour inputs,
+// plus trees with a conservative wind margin. Restore every attribute and
+// index before picking, distance-based model swaps or simulation updates.
+export function closeVisibility(world, camera, sun, layers = []) {
   const batches = [];
+  function register(mesh) {
+    batches.push({ mesh, near: mesh.userData.kind === 'tree-near' });
+  }
   world.traverse(m => {
-    if (m.isInstancedMesh && ['tree', 'tree-near'].includes(m.userData.kind)) {
-      batches.push({ mesh: m, near: m.userData.kind === 'tree-near' });
-    }
+    if (m.isInstancedMesh && (m.userData.compact || ['tree', 'tree-near', 'furniture', 'grounds', 'entrance'].includes(m.userData.kind))
+        && !Object.values(m.geometry.attributes).some(a => a.isInstancedBufferAttribute)) register(m);
   });
   const view = new THREE.Frustum(), vp = new THREE.Matrix4(), last = new THREE.Matrix4();
   const lastShadow = new THREE.Matrix4(), transform = new THREE.Matrix4(), ball = new THREE.Sphere();
-  const changed = [];
+  const changed = [], saved = new THREE.Vector4();
+  let region;
   function prepare() {
     camera.updateMatrixWorld();
     sun.updateMatrixWorld();
     sun.target.updateMatrixWorld();
     sun.shadow.updateMatrices(sun);
-    const shadow = sun.shadow.getFrustum();
+
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     view.setFromProjectionMatrix(vp);
     const moved = !last.equals(vp) || !lastShadow.equals(sun.shadow.matrix);
+    if (moved) region = shadowRegion(camera, sun.shadow);
+    const shadow = region ?? sun.shadow.getFrustum();
+    for (const layer of layers) {
+      if (moved) layer.prepare(view, shadow);
+      layer.apply();
+    }
     last.copy(vp);
     lastShadow.copy(sun.shadow.matrix);
     for (const batch of batches) {
@@ -54,7 +64,7 @@ export function treeVisibility(world, camera, sun) {
           ball.radius += pad;
           ball.applyMatrix4(transform);
           ball.radius += .05;
-          if (!view.intersectsSphere(ball) && !shadow.intersectsSphere(ball)) continue;
+          if (!view.intersectsSphere(ball) && (!m.castShadow || !shadow.intersectsSphere(ball))) continue;
           if (!batch.matrices) {
             batch.matrices = instanceMatrix.clone();
             batch.colours = instanceColor.clone();
@@ -84,11 +94,22 @@ export function treeVisibility(world, camera, sun) {
       }
     }
   }
-  return function render(draw) {
+  function render(draw) {
+    const map = sun.shadow.map, test = map?.scissorTest;
+    if (map) saved.copy(map.scissor);
     try {
       prepare();
+      if (map && region) {
+        map.scissor.copy(region.rect);
+        map.scissorTest = true;
+      }
       draw();
     } finally {
+      if (map) {
+        map.scissor.copy(saved);
+        map.scissorTest = test;
+      }
+      for (const layer of layers) layer.restore();
       for (const b of changed) {
         b.mesh.visible = true;
         b.mesh.count = b.count;
@@ -97,5 +118,7 @@ export function treeVisibility(world, camera, sun) {
       }
       changed.length = 0;
     }
-  };
+  }
+  render.register = register;
+  return render;
 }

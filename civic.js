@@ -122,9 +122,11 @@ const B = {
 export function applyCivic(list, lmLog, lmExtras) { // the stand-ins these buildings replace
   for (let k = lmExtras.length - 1; k >= 0; k--) { const e = lmExtras[k]; if ((e.kind === 'minaret' || e.kind === 'dome') && Math.hypot(e.x + 2844, e.y + 2358) < 40) lmExtras.splice(k, 1); }
 }
-export function createCivic(ctx) { // ctx: world, Lit, grain, lowq, open(x, y): a column may stand there
+export async function createCivic(ctx) { // ctx: world, Lit, grain, lowq, open(x, y): a column may stand there
   const mat = ctx.grain(new ctx.Lit({ vertexColors: true, side: THREE.DoubleSide, flatShading: true })), made = {}, signs = [], glass = new Kit(), lit = [], H = { tr, vault, circle, gable, wallAt, arched, edges, ccw, windows, offsetRing, lerp, hs };
-  for (const [k, f] of Object.entries({ ...B, ...south(H), ...centre(H) })) { const K = new Kit(); K.free = ctx.open || (() => true); K.sign = (...a) => signs.push(a); K.glass = glass; try { f(K); } catch (e) { console.warn('civic', k, e.message); continue; } if (!K.P.length) continue; const m = new THREE.Mesh(K.geometry(), mat); m.castShadow = m.receiveShadow = true; m.userData.civic = k; world_add(ctx.world, m); made[k] = K.P.length / 9; }
+  for (const [k, f] of Object.entries({ ...B, ...south(H), ...centre(H) })) {
+    await ctx.yieldBatch();
+    const K = new Kit(); K.free = ctx.open || (() => true); K.sign = (...a) => signs.push(a); K.glass = glass; try { f(K); } catch (e) { console.warn('civic', k, e.message); continue; } if (!K.P.length) continue; const m = new THREE.Mesh(K.geometry(), mat); m.castShadow = m.receiveShadow = true; m.userData.civic = k; world_add(ctx.world, m); made[k] = K.P.length / 9; }
   if (glass.P.length) { const gm = new ctx.Lit({ vertexColors: true, side: THREE.DoubleSide, emissive: 0xffd6a0, emissiveIntensity: 0 }), m = new THREE.Mesh(glass.geometry(), gm); m.receiveShadow = true; m.userData.civic = 'glass'; world_add(ctx.world, m); lit.push([gm, .13]); }
   if (signs.length && ctx.canvasTex && !ctx.lowq) lit.push([lettering(ctx, signs), .45]);
   return { made, night(v) { for (const [m, k] of lit) m.emissiveIntensity = v * k; } };

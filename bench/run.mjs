@@ -44,8 +44,15 @@ function instrument(source) {
     window.startup = { dataMs: window.dataReady, initMs: performance.now() };
     window.benchDraw = (fn, r) => {
       window.simTime += 1000 / 60;
+      window.shadowTriangles = 0;
       r.info.reset();
       fn(window.simTime);
+    };
+    const shadowRender = renderer.shadowMap.render;
+    renderer.shadowMap.render = function(...args) {
+      const before = renderer.info.render.triangles;
+      shadowRender.apply(this, args);
+      window.shadowTriangles += renderer.info.render.triangles - before;
     };
     window.simTime = 0;
     lastT = 0;
