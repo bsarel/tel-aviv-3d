@@ -32,7 +32,7 @@ const metrics = {
     Math.max(0, ...frames.slice(1).map((f, i) => frames[i].stage.startsWith('Planting trees') ? f.ms - frames[i].ms : 0)),
   'Longest street furniture gap (ms)': (_, { frames }) =>
     Math.max(0, ...frames.slice(1).map((f, i) => frames[i].stage.startsWith('Placing street furniture') ? f.ms - frames[i].ms : 0)),
-  'Longest gap before handoff (ms)': (_, { frames }) =>
+  'Longest gap excluding final interval (ms)': (_, { frames }) =>
     Math.max(...frames.slice(1, -1).map((f, i) => f.ms - frames[i].ms)),
   'Final gap to detailed frame (ms)': (_, { frames }) => frames.at(-1).ms - frames.at(-2).ms,
   'Longest frame gap overall (ms)': s => s.worstGapMs,
@@ -63,6 +63,11 @@ function timeline({ trace, stats }, i) {
     marks.push(`<rect y="30" x="${width(p.due)}" width="${Math.max(1, width(latency))}" height="14" fill="#076997">
       <title>${seconds(p.due)} · ${escape(p.stage)} · ${Math.round(latency)} ms to zoom</title></rect>`);
   }
+  if (runs[i].full) {
+    const x = width(trace.cityMs);
+    marks.push(`<line x1="${x}" x2="${x}" y1="0" y2="46" stroke="#50328a" stroke-width="2">
+      <title>First city frame · ${seconds(trace.cityMs)}</title></line>`);
+  }
   return `<p>${i < split ? 'Before' : 'After'} · ${seconds(trace.end)} to detail · ${stats.rendered} rendered · ${stats.missed} missed</p>
     <svg viewBox="0 0 1000 48" width="100%" role="img" aria-label="Browser frame gaps and zoom response times">
     <rect x="${width(trace.first)}" width="${width(trace.end - trace.first)}" height="47" fill="#edf1f3"/>${marks.join('')}</svg>`;
@@ -78,10 +83,10 @@ h1,h2{line-height:1.15}h2{margin-top:2em}svg{display:block}p{margin-bottom:.45re
 <table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>
 ${rows.map(r => '<tr>' + Object.values(r).map(v => '<td>' + escape(v) + '</td>').join('') + '</tr>').join('')}
 </tbody></table>
-<h2>From navigation through handoff</h2>
+<h2>From navigation through the last measured draw</h2>
 <p>Each row spans 0–${scale} seconds. Grey covers the first preview through the detailed frame.
 <b style="color:#bc4a2c">Orange</b> shows the portion of each frame gap beyond 50 ms.
-<b style="color:#076997">Blue</b> shows scheduled wheel inputs through their rendered response. Hover for details.</p>
+<b style="color:#076997">Blue</b> shows scheduled wheel inputs through their rendered response. ${runs[0].full ? 'The purple line marks the first city frame. Timing continues through textures and street life.' : ''} Hover for details.</p>
 ${runs.map(timeline).join('')}
 <p>Alternating synthetic wheel events every ${Number(runs[0].trace.interval)} ms. Zoom percentiles cover completed inputs.
 The frame wait samples every 10 ms and includes stalls that prevented input dispatch. Timing uses animation frames as a paint proxy.</p></html>`;

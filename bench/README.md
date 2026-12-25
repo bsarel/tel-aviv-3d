@@ -76,3 +76,30 @@ Pass multiple directories on each side of `--after` to compare medians across ru
 - Use `--loading --fallback` on the candidate to disable Worker construction and run the same geometry code on the main thread. This keeps the new batching and scheduling policies in place. Normal benchmarks fail if the pool falls back unexpectedly or if the worker build launches no geometry workers.
 
 See the [worker measurements](workers.md), [GPU staging results](gpu.md) and [street furniture and shadow benchmarks](street.md) for the measured changes and remaining stalls.
+
+## Full detail and tree placement
+
+Use the same harness on both checkouts. The full test keeps sending zoom inputs after the first city frame until the renderer has drawn with the surface maps and the street simulation has initialized. Timing ends at the next animation frame. This includes setup that previously ran after preview handoff. The comparison rejects mixed timing modes.
+
+```sh
+npm run bench -- --root /path/to/old-checkout --loading --full --out .bench/full-before
+npm run bench -- --loading --full --out .bench/full-after
+npm run bench:loading -- .bench/full-before --after .bench/full-after
+```
+
+Add `--mobile` to both browser runs for the touch profile. The tree stage and its longest gap use the progress label at the beginning of each animation interval. A stage boundary can shift by one frame. Loading gaps start at the first preview and include the last draw. Inspect the individual runs for the worst gap.
+
+Fixed-camera tests also validate the tree picking links and fingerprint every tile's ordered tree records after timing. This checks position, type, scale, crown clearance, rotation, tint and the index in the picking mesh, including trees outside the camera paths. Compare the normal and fallback paths with the same baseline.
+
+```sh
+npm run bench -- --no-tree-plan --out .bench/no-plan
+npm run bench:compare -- .bench/before .bench/no-plan
+```
+
+### Updating the placement asset
+
+Run `npm run build:trees` after changing survey data or placement rules. The generator uses Chrome and local fixtures, disables the plan, and records the live calculations. Commit `tree-plan.bin` with its input changes. Run `npm run build:trees -- --check` to verify the decompressed bytes against a fresh build.
+
+Change the data release in `app.js` when publishing new data, including JSON inputs. Bump the version in `tree-plan.mjs` for changes to placement logic, candidate order or binary format. The loader checks the version, release, binary survey fingerprint, counts and code ranges. With a missing or unusable asset the browser runs the original placement calculations. The fallback is slower.
+
+See the [tree preparation measurements](trees.md) for results and limitations.
