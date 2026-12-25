@@ -28,14 +28,22 @@ export function shapeKirya({ B, VAR, log, roofC }) {
 }
 export async function plantKirya(tiles, getTile, tick) { // ground rebuilt after the tree survey: its trees go, the ones in the photographs come
   const inR = (x, y, r) => x > r[0] && x < r[2] && y > r[1] && y < r[3]; let out = 0;
-  for (const t of tiles.values()) { const n = t.trees.length; if (!n) continue; t.trees = t.trees.filter((q) => !CLEAR.some((r) => inR(q[0], q[1], r))); out += n - t.trees.length; }
+  // Only a small part of the city intersects the rebuilt district.
+  const bounds = rects => [Math.min(...rects.map(r => r[0])), Math.min(...rects.map(r => r[1])),
+    Math.max(...rects.map(r => r[2])), Math.max(...rects.map(r => r[3]))];
+  const cleared = bounds(CLEAR), [west, south, east, north] = bounds(SARONA.lanes);
+  for (const t of tiles.values()) { const n = t.trees.length; if (!n) continue; t.trees = t.trees.filter((q) => !inR(q[0], q[1], cleared) || !CLEAR.some((r) => inR(q[0], q[1], r))); out += n - t.trees.length; }
   for (const t of tiles.values()) for (const q of t.trees) if (q[0] > -1017 && q[0] < -832) { const m = laneMid(q[0]); if (q[1] > m + 2 && q[1] < m + 8.2) q[1] = m + 8.4 + (Math.abs(q[0]) % 1) * .5; } // the trees of HaArba'a Street stand behind the cycle lane
   let batch = 0;
   for (const t of tiles.values()) {
     if (++batch % 100 === 0) await tick();
-    for (const q of t.trees) for (const [x0, y0, x1, y1] of SARONA.lanes) {
-      if (!(q[0] > x0 - .5 && q[0] < x1 + .5 && q[1] > y0 - .5 && q[1] < y1 + .5)) continue;
-      if (x1 - x0 < y1 - y0) q[0] = q[0] < (x0 + x1) / 2 ? x0 - 1.1 : x1 + 1.1; else q[1] = q[1] < (y0 + y1) / 2 ? y0 - 1.1 : y1 + 1.1; } // the lanes of Sarona are clear paving, their trees stand in the beds beside them
+    for (const q of t.trees) {
+      if (q[0] <= west - .5 || q[0] >= east + .5 || q[1] <= south - .5 || q[1] >= north + .5) continue;
+      for (const [x0, y0, x1, y1] of SARONA.lanes) {
+        if (!(q[0] > x0 - .5 && q[0] < x1 + .5 && q[1] > y0 - .5 && q[1] < y1 + .5)) continue;
+        if (x1 - x0 < y1 - y0) q[0] = q[0] < (x0 + x1) / 2 ? x0 - 1.1 : x1 + 1.1; else q[1] = q[1] < (y0 + y1) / 2 ? y0 - 1.1 : y1 + 1.1;
+      } // the lanes of Sarona are clear paving, their trees stand in the beds beside them
+    }
   }
   for (const [x, y, sp] of [...TREES, ...COURT.map(([a, b]) => [a, b, 0])]) getTile(x, y).trees.push([x, y, sp, 1]); return { out, in: TREES.length };
 }

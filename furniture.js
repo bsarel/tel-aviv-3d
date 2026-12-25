@@ -41,11 +41,14 @@ function nearLists(ctx) { if (ctx.sigNear) return; const G = 8, grid = (L) => { 
   ctx.sigNear = (x, y, r) => any(S, x, y, (q) => Math.abs(q.x - x) < r && Math.abs(q.y - y) < r); ctx.shelterAt = (x, y, pad) => any(T, x, y, () => true) && ctx.inShelter(x, y, pad); }
 // what another module already draws (Sarona and the Landmark square, kirya.js): ours stays away within 4 m
 function theirs(ctx, kind, x, y, d = 4) { for (const q of (ctx.info.theirs || {})[kind] || []) if (Math.abs(q[0] - x) < d && Math.abs(q[1] - y) < d && Math.hypot(q[0] - x, q[1] - y) < d) return true; return false; }
-export async function placeLamps(ctx, tick) {
+export async function placeLamps(ctx, tick, clearance) {
   nearLists(ctx);
   const T0 = performance.now();
   const around = [], P = ctx.data.poles, list = [], pos = [], size = [], st = { records: P.n, poles: 0, lit: 0, heads: 0, movedFromRoad: 0, moved: 0, dropped: 0, onWall: 0, inGround: 0, water: 0 }, at = new Int32Array(P.n).fill(-1);
-  const ok = (x, y) => ctx.roadGap(x, y) >= .38 && !ctx.inFootprint(x, y) && ctx.railGap(x, y) >= 1.6 && ctx.treeNear(x, y, .5) >= .3 && !ctx.sigNear(x, y, .9) && !ctx.shelterAt(x, y, .25) && !ctx.groundKind(x, y);
+  // Test candidates in survey order, including every relocation attempt.
+  // A plan stores the result of the static tree/kerb/obstacle test only.
+  let candidate = 0;
+  const ok = (x, y) => candidate < clearance?.length ? clearance[candidate++] : ctx.roadGap(x, y) >= .38 && !ctx.inFootprint(x, y) && ctx.railGap(x, y) >= 1.6 && ctx.treeNear(x, y, .5) >= .3 && !ctx.sigNear(x, y, .9) && !ctx.shelterAt(x, y, .25) && !ctx.groundKind(x, y);
   for (let i = 0; i < P.n; i++) {
     if (i % 500 === 0) await tick();
     let x = P.xy[i * 2] / 5, y = P.xy[i * 2 + 1] / 5, kind = P.t[i] & 15, heads = P.t[i] >> 4;

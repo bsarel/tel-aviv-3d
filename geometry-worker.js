@@ -5,6 +5,11 @@ import { buildTile, fitCrowns } from './geometry.mjs?v=1';
 let three;
 self.onmessage = async ({ data: { task, input, threeURL } }) => {
   try {
+    if (task === 'warm') {
+      three = await import(threeURL);
+      self.postMessage({ result: null });
+      return;
+    }
     const result = task === 'lamps' ? { gain: evenLamps(input) } : task === 'buildings'
       ? buildTile(input, three ??= await import(threeURL))
       : await fitCrowns(input);

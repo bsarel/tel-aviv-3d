@@ -1,8 +1,8 @@
 // Solid things that make particular streets themselves: tram stops, station entrances, market stalls, works on Allenby,
 // fences round building sites, and (only near the viewer) tree pits, covers in the road and low planting in beds.
 import * as THREE from 'three';
-import { createParks } from './streets_parks.js?v=2';
-import { createMarkets } from './streets_market.js?v=1';
+import { createParks } from './streets_parks.js?v=3';
+import { createMarkets } from './streets_market.js?v=2';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const h = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7 + 7.3) * 43758.5453; return s - Math.floor(s); };
 
@@ -85,6 +85,7 @@ export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcl
     for (const [k, w, dz] of [[0, o.cover, 0], [1, o.cover * 0.7, 0.17]]) { const t = TARP[Math.floor(h(id, 9 + k * 4) * TARP.length)], v = -(w - 1.3) / 2, [px, py] = at((h(id, 13 + k) - 0.5) * 0.7, v + k * 0.5), z = o.z + dz + 0.1 * h(id, 15 + k), sl = 0.32 * sd; if (!k && h(id, 11) > 0.75) for (let q = 0; q < 8; q++) { const [sx, sy] = at(((q + 0.5) / 8 - 0.5) * L, v); B.box(sx, sy, z, z + 0.02, L / 8, w, a, q % 2 ? 0xe6e2d8 : 0xa8322c, sl, sl); } else B.box(px, py, z, z + 0.02, L * (1.02 + 0.2 * h(id, 17 + k)), w, a + (h(id, 19 + k) - 0.5) * 0.06, t, sl, sl); } }
   { const mk = () => [new Bin(420), Object.assign(new Bin(420), { when: market }), Object.assign(new Bin(420), { when: () => !market() }), new Balls()], end = (Q) => Q.forEach((b) => b.done(b instanceof Balls ? market : true)); let B = mk(), n = 0; for (const r of named('הכרמל', ['pedestrian'])) walk(r.pts, 2.55, (x, y, a, s) => { for (const sd of [1, -1]) { let o = 3.4; const nx = -Math.sin(a) * sd, ny = Math.cos(a) * sd; while (o > 1.9 && !free(x + nx * o, y + ny * o, a, 2.4, 1.2, 1.0)) o -= 0.25; if (o <= 1.9 || h(x, sd) > 0.94) continue; stall(...B, x + nx * o, y + ny * o, a, sd, x * 3.1 + sd, { len: 2.45, z: 2.08 + 0.12 * h(y, sd), cover: Math.min(4.4, o + 0.3 + 0.5 * h(x, 5)) }); n++; if (n % 40 === 0) { end(B); B = mk(); } } }); end(B); log.carmel = n; }
 
+  await ctx.yieldBatch();
   // ---- Nahalat Binyamin: the craft fair's tables under square canopies, two rows down the pedestrian street
   { const B = new Bin(420), top = [0xf0eee8, 0x2f8a5a, 0xc23a3c, 0xf0eee8, 0x3a6fb0, 0xe8e4d8]; let n = 0; for (const r of named('נחלת בנימין', ['pedestrian'])) walk(r.pts, 4.6, (x, y, a) => { for (const sd of [1, -1]) { const o = 2.5, px = x - Math.sin(a) * o * sd, py = y + Math.cos(a) * o * sd, id = px * 1.7 + py; if (h(id) > 0.72 || !free(px, py, a, 2.6, 2.3, 1.2) || ctx.trees(px, py, 1.5).length) continue; const c = Math.cos(a), s = Math.sin(a), k = C(top[Math.floor(h(id, 2) * top.length)]);
         B.box(px, py, 0, 0.76, 2.0, 0.8, a, CLOTH[Math.floor(h(id, 3) * CLOTH.length)]); for (let i = 0; i < 9; i++) B.box(px + c * (i / 8 - 0.5) * 1.8, py + s * (i / 8 - 0.5) * 1.8, 0.76, 0.8 + 0.22 * h(id, i), 0.12, 0.3 + 0.2 * h(i, id), a, [0xb5803c, 0xd8d2c0, 0x3a7a8a, 0xa83a50, 0x7a8a3a][Math.floor(h(id, i + 9) * 5)]);
@@ -97,9 +98,9 @@ export async function createStreets3d(ctx) { // { world, Lit, lowq, data, R, rcl
   { const B = new Bin(500); for (const f of D.old) walk(pairs(f), 2, (x, y, a) => { if (ctx.gap(x, y) < 0.3 || ctx.inside(x, y)) return; for (const g of [-0.52, 0.52]) B.box(x - Math.sin(a) * g, y + Math.cos(a) * g, 0.02, 0.045, 2.03, 0.075, a, 0x57493f); }); B.done(false); }
 
   await ctx.yieldBatch();
-  createMarkets({ Bin, C, h, free, ctx, log, walk, time, groups });
+  await createMarkets({ Bin, C, h, free, ctx, log, walk, time, groups });
   await ctx.yieldBatch();
-  createParks({ Bin, C, h, free, ctx, log, mids: ctx.mids, clear: ctx.clear, hour: () => time().h });
+  await createParks({ Bin, C, h, free, ctx, log, mids: ctx.mids, clear: ctx.clear, hour: () => time().h });
 
   // ---- only near the viewer
   const cap = ctx.lowq ? [50, 24, 0] : [170, 80, 1500], many = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.raycast = () => {}; m.userData.noPhoto = true; ctx.world.add(m); return m; };

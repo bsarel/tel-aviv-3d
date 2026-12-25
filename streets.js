@@ -1,3 +1,4 @@
+import { kerbClearance } from './clearance.mjs?v=1';
 // The street surface as it really is: kerbs where the aerial shows them, painted in the colours that say who may park,
 // the ground of every pavement, yard and park by what it is made of, and the paint on the road.
 // Everything flat is drawn on top of or beside the roads of app.js; no road moves.
@@ -37,7 +38,7 @@ export async function createStreets(ctx) { // { kerbs, tiles, ways, names, R, rc
   await ctx.yieldBatch();
   const cells = new Map(), C = 40; for (const r of ctx.R.list) { if (!K.has(r.i)) continue; const L = line(r); for (let s = 0; s <= L.L; s += 12) { const q = L.at(s), key = Math.floor(q.x / C) * 100003 + Math.floor(q.y / C); let a = cells.get(key); if (!a) cells.set(key, (a = new Set())); a.add(r); } }
   function onStreet(x, y, reach = 5) { let best = null, bd = reach; const seen = new Set(); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of cells.get((Math.floor(x / C) + i) * 100003 + Math.floor(y / C) + j) || []) { if (seen.has(r)) continue; seen.add(r); const p = r.pts, s = line(r).s; for (let k = 1; k < p.length; k++) { const dx = p[k][0] - p[k - 1][0], dy = p[k][1] - p[k - 1][1], L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((x - p[k - 1][0]) * dx + (y - p[k - 1][1]) * dy) / L2)), d = Math.hypot(x - p[k - 1][0] - dx * t, y - p[k - 1][1] - dy * t); if (d < bd) { bd = d; best = { r, s: s[k - 1] + t * (s[k] - s[k - 1]), d, dx: dx / Math.sqrt(L2), dy: dy / Math.sqrt(L2) }; } } } return best; }
-  function clear(x, y, m = 0.3) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of cells.get((Math.floor(x / C) + i) * 100003 + Math.floor(y / C) + j) || []) { const p = r.pts, s = line(r).s; for (let k = 1; k < p.length; k++) { const dx = p[k][0] - p[k - 1][0], dy = p[k][1] - p[k - 1][1], L2 = dx * dx + dy * dy || 1e-6, u = ((x - p[k - 1][0]) * dx + (y - p[k - 1][1]) * dy) / L2; if (u < 0 || u > 1) continue; const L = Math.sqrt(L2), c = (dx * (y - p[k - 1][1]) - dy * (x - p[k - 1][0])) / L; if (Math.abs(c) > r.w / 2 + 7) continue; const e = kerbOff(r, s[k - 1] + u * L, c > 0 ? 1 : -1); if (e != null && Math.abs(c) < e + m) return false; } } return true; } // on the pavement side of every measured kerb
+  const clear = kerbClearance(cells, C, line, kerbOff);
   const edge = (r, s, sd) => { for (const d of [0, 4, -4, 9, -9, 15, -15]) { const v = kerbOff(r, s + d, sd); if (v != null) return Math.min(v, r.w / 2 + 2.4); } return r.w / 2 + 0.15; };
   const crossed = [];
   const seen = new Map(), zk = (x, y) => Math.floor(x / 15) * 100003 + Math.floor(y / 15);

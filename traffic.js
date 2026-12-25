@@ -5,10 +5,16 @@ const PARK = new Set(['residential', 'living_street', 'unclassified', 'tertiary'
 export const STOP_OK = 1, IN_NODE = 2;
 export const HALF_L = 2.35, HALF_W = 1.02;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-export function createLanes(c) { // { gx, gy, ea, eb, ed, ec, elanes, ew, classes, nearEdges, depth, solid, railGap, crossings, busLane(x, y) }
+export async function createLanes(c) { // { gx, gy, ea, eb, ed, ec, elanes, ew, classes, nearEdges, depth, solid, railGap, crossings, busLane(x, y) }
   const { gx, gy, ea, eb, ed, ec, elanes, ew } = c, GE = ea.length, ok = new Uint8Array(GE), inc = new Map();
   const add = (n, e) => { const a = inc.get(n); if (a) a.push(e); else inc.set(n, [e]); };
+  const eligible = c.eligible?.length === GE && c.eligible;
   for (let e = 0; e < GE; e++) {
+    if (e % 4000 === 0) await c.yieldBatch();
+    if (eligible) {
+      if (eligible[e]) { ok[e] = 1; add(ea[e], e); add(eb[e], e); }
+      continue;
+    }
     if (!CAR_CLS.has(c.classes[ec[e]])) continue; const x0 = gx[ea[e]], y0 = gy[ea[e]], x1 = gx[eb[e]], y1 = gy[eb[e]], L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.05) continue;
     let good = true; for (let s = 0; s <= L && good; s += 3) { const x = x0 + (x1 - x0) * s / L, y = y0 + (y1 - y0) * s / L; if (c.depth(x, y) < 0.5 || c.solid(x, y)) good = false; }
     if (good) { ok[e] = 1; add(ea[e], e); add(eb[e], e); }
@@ -23,7 +29,9 @@ export function createLanes(c) { // { gx, gy, ea, eb, ed, ec, elanes, ew, classe
     const pk = PARK.has(cls) && w >= 5.4, both = w >= 7.4, pr = pk && (both || !rev) ? 2.3 : 0, pl = pk && (both || rev) ? 2.3 : 0, right = w / 2 - pr, left = Math.max(one ? -w / 2 + pl : 0, one ? facing(pts, cum, w) : -99), room = Math.max(1.8, right - left);
     L.single = !one && (right < 2.3 || w / 2 - pl < 2.3); const n = L.single ? 1 : Math.max(1, Math.min(per, Math.floor(room / 2.75))); L.n = n; L.off = []; for (let j = 0; j < n; j++) L.off.push(L.single ? (pl - pr) / 2 : right - room / n * (j + 0.5)); // j = 0 is the right-hand lane
     links.push(L); push(out, L.from, L); push(into, L.to, L); for (const q of edges) push(byEdge, q, L); return L; };
-  for (let e0 = 0; e0 < GE; e0++) { if (!ok[e0] || done[e0]) continue; const walk = (n, e) => { const N = [n], E = []; let g = 0; while (g++ < 4000) { const m = other(e, N[N.length - 1]); E.push(e); N.push(m); if (!through(m) || m === N[0]) break; const a = inc.get(m); e = a[0] === e ? a[1] : a[0]; } return [N, E]; };
+  for (let e0 = 0; e0 < GE; e0++) {
+    if (e0 % 5000 === 0) await c.yieldBatch();
+    if (!ok[e0] || done[e0]) continue; const walk = (n, e) => { const N = [n], E = []; let g = 0; while (g++ < 4000) { const m = other(e, N[N.length - 1]); E.push(e); N.push(m); if (!through(m) || m === N[0]) break; const a = inc.get(m); e = a[0] === e ? a[1] : a[0]; } return [N, E]; };
     let [N] = walk(ea[e0], e0), last = N[N.length - 1], [bN, bE] = walk(eb[e0], e0); // to the far end one way, then back from there
     if (last !== N[0]) { const s = bN[bN.length - 1]; const first = bE[bE.length - 1];[N, bE] = walk(s, first); } else bE = walk(ea[e0], e0)[1];
     for (const q of bE) done[q] = 1; if (ed[bE[0]]) { const fwd = ea[bE[0]] === N[0]; if (fwd) make(N, bE); else make(N.slice().reverse(), bE.slice().reverse()); } else { const a0 = ea[bE[0]] === N[0]; if (!a0) { N = N.slice().reverse(); bE = bE.slice().reverse(); } const a = make(N, bE), b = make(N.slice().reverse(), bE.slice().reverse(), true); a.back = b; b.back = a; } }
@@ -78,11 +86,12 @@ const HOUR = [.32, .2, .14, .11, .13, .24, .5, .85, 1, .95, .9, .92, .95, .97, 1
 const N = 1600, CELL = 0.5, B0 = 2.6, HZ = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 21, 24, 28, 32];
 export const obb = (ax, ay, aw, ahl, ahw, bx, by, bw, bhl, bhw) => { const dx = bx - ax, dy = by - ay; if (dx * dx + dy * dy > (ahl + ahw + bhl + bhw) ** 2) return false; const c = Math.cos(aw), s = Math.sin(aw), C = Math.cos(bw), S = Math.sin(bw), k = Math.abs(c * C + s * S), q = Math.abs(c * S - s * C);
   return Math.abs(dx * c + dy * s) <= ahl + bhl * k + bhw * q && Math.abs(-dx * s + dy * c) <= ahw + bhl * q + bhw * k && Math.abs(dx * C + dy * S) <= bhl + ahl * k + ahw * q && Math.abs(-dx * S + dy * C) <= bhw + ahl * q + ahw * k; };
-export function createTraffic(c) { // c: as for createLanes, plus models [{len, w}], buses(x, y, R, HZ) -> [{ id, hl, now: [x, y, yaw], at: [[x, y, yaw] | null] }], seen(x, y), rnd()
+export async function createTraffic(c) { // c: as for createLanes, plus models [{len, w}], buses(x, y, R, HZ) -> [{ id, hl, now: [x, y, yaw], at: [[x, y, yaw] | null] }], seen(x, y), rnd()
   const lev = c.lev || (() => 0), hitB = (ax, ay, aw, al, ab, bx, by, bw, bl, bb) => obb(ax, ay, aw, al, ab, bx, by, bw, bl, bb) && Math.abs(lev(ax, ay, aw) - lev(bx, by, bw)) < 3; // what passes over or under is no contact
   const NN = N * N, STOREY = [[0], [NN], [NN * 2], [0, NN], [0, NN * 2]], storey = (z) => STOREY[z > 4 ? 2 : z > 2 ? 4 : z < -4 ? 1 : z < -2 ? 3 : 0]; // the ground is owned per storey: channel, street, high deck; on a ramp both
-  const net = createLanes(c), own = new Int32Array(NN * 3), last = new Int32Array(NN * 3), want = new Float32Array(NN * 3), rnd = c.rnd || Math.random, stats = { spawned: 0, gone: 0, popped: 0, unseen: 0, stuck: 0 };
+  const net = await createLanes(c), own = new Int32Array(NN * 3), last = new Int32Array(NN * 3), want = new Float32Array(NN * 3), rnd = c.rnd || Math.random, stats = { spawned: 0, gone: 0, popped: 0, unseen: 0, stuck: 0 };
   let cars = [], uid = 1, now = 0, buses = [], busNowL = [], t0fill = 0, tickN = 0, cov = null, movedT = -9, capM = 105, urgent = [], byId = new Map(), busT = -9, fx = 0, fy = 0, R = 330, cap = 95, hour = 12;
+  await c.yieldBatch();
   const LC = 120, lgrid = new Map(); for (const L of net.links) { const seen = new Set(); for (let s = 0; s <= L.len; s += 40) { const p = net.at(L, s, 0), k = Math.floor(p[0] / LC) * 100003 + Math.floor(p[1] / LC); if (!seen.has(k)) { seen.add(k); const a = lgrid.get(k); if (a) a.push(L); else lgrid.set(k, [L]); } } }
   { const q = net.links.slice(); let more = true; while (more) { more = false; for (const L of q) if (!L.dead && !(net.out.get(L.to) || []).some((B) => B !== L.back && !B.dead)) { L.dead = more = true; } } } // a street that leads nowhere is left to its residents
   // ---- signals: mapped points within 45 m of each other work as one junction with two phases; a bus on its way is given green

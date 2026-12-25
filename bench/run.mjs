@@ -7,7 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { scenes, measure, inventory } from './scenes.mjs';
+import { scenes, measure, inventory, treeInventory } from './scenes.mjs';
 import { summary } from './stats.mjs';
 
 const { values } = parseArgs({ options: {
@@ -15,8 +15,11 @@ const { values } = parseArgs({ options: {
   frames: { type: 'string', default: '120' }, mobile: { type: 'boolean', default: false },
   loading: { type: 'boolean', default: false }, fallback: { type: 'boolean', default: false },
   interaction: { type: 'boolean', default: false }, network: { type: 'boolean', default: false },
+  full: { type: 'boolean', default: false },
+  'no-tree-plan': { type: 'boolean', default: false },
   channel: { type: 'string', default: 'chrome' },
 }});
+if (values.full && !values.loading) throw Error('--full requires --loading');
 if (values.loading && values.interaction) throw Error('Choose --loading or --interaction');
 if (values.network && !values.interaction) throw Error('--network requires --interaction');
 if (!values.out) throw Error('Supply --out .bench/baseline or another new directory');
@@ -125,8 +128,12 @@ try {
   const source = await readFile(join(root, 'app.js'), 'utf8');
   if (values.interaction) await page.addInitScript(observeMap);
   if (values.loading) await page.addInitScript(trackLoading);
+  const hasPlan = source.includes('loadPlan(dataRelease)');
+  const capture = values.full
+    ? '  drawScene(); window.capturePose(renderer, camera, controls, true, !!(life && matU.uMOn.value));'
+    : '  drawScene(); window.capturePose(renderer, camera, controls, true);';
   const app = values.interaction || values.loading
-    ? source.replace('  drawScene();', '  drawScene(); window.capturePose(renderer, camera, controls, true);')
+    ? source.replace('  drawScene();', capture)
     : instrument(source);
   const modules = new Set(['three.module.js', 'MapControls.js', 'OrbitControls.js', 'BufferGeometryUtils.js']);
   // Optional transfer model for intercepted fixtures. All responses share one
@@ -154,6 +161,7 @@ try {
         return route.fulfill({ body: preview.replace('renderer.render(scene, camera);',
           'renderer.render(scene, camera); window.capturePose(renderer, camera, controls, false);'), contentType: 'text/javascript' });
       }
+      if (path === 'tree-plan.bin' && values['no-tree-plan']) return route.fulfill({ status: 204 });
       if (path === 'life.js') return route.fulfill({ body: trafficScene, contentType: 'text/javascript' });
       if (path === 'app.js') return route.fulfill({ body: app, contentType: 'text/javascript' });
       await route.fulfill({ path: file, headers: three ? { 'access-control-allow-origin': '*' } : {} });
@@ -164,9 +172,10 @@ try {
   if (values.loading) {
     const trace = await (await page.waitForFunction(() => window.loadingTrace, null, { timeout: 120000 })).jsonValue();
     const stats = loadingStats(trace);
+    if (values.full && !trace.cityMs) throw Error('Missing full-detail capture');
     console.log(stats);
     await writeFile(join(out, 'loading.json'), JSON.stringify({ revision: report.revision, dirty: report.dirty,
-      viewport, browser: browser.version(), workers, fallback: values.fallback, stats, trace }, null, 2));
+      viewport, browser: browser.version(), workers, fallback: values.fallback, full: values.full, stats, trace }, null, 2));
   } else if (values.interaction) {
     const { png, interaction } = await interact(page, values.mobile);
     await writeFile(join(out, 'interactive.png'), png);
@@ -196,8 +205,13 @@ try {
       console.log(scene.name, summary(records));
     }
     report.inventory = await page.evaluate(inventory);
-    console.log('Scene totals', report.inventory);
+    report.trees = await page.evaluate(treeInventory);
+    console.log('Scene totals', report.inventory, 'trees', report.trees?.count);
     await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
+  }
+  if (hasPlan) {
+    const used = await page.evaluate(() => !!performance.getEntriesByName('map-tree-plan').length);
+    if (used === values['no-tree-plan']) throw Error('Unexpected tree placement path');
   }
   if (source.includes('geometryPool(') && !values.fallback && !workers.some(url => url.includes('/geometry-worker.js'))) {
     throw Error('Geometry worker did not start');
