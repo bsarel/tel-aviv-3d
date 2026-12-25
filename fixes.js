@@ -21,13 +21,15 @@ export function applyFixes(D, B) {
       else { b.vols = []; open.push({ b, ...q, c }); if (q.k !== 'site') b.h = Math.min(q.h, 4); else b.h = Math.min(4, q.fl) * 3.3; }
       return false; } };
 }
-export function buildFixes(ctx, fix) {
+export async function buildFixes(ctx, fix) {
   const parts = [], srgb = (r, g, b) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
   const add = (g, c) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g); };
   const slab = (p, y, t, c) => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.map((q) => new THREE.Vector2(q[0], q[1]))), { depth: t, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, y, 0); add(g, c); };
   const post = (x, y, h, r, c, y0 = 0) => { const g = new THREE.CylinderGeometry(r, r, h, 6); g.translate(x, y0 + h / 2, -y); add(g, c); };
   const steel = srgb(150, 152, 152), concrete = srgb(176, 173, 165), hoard = srgb(206, 208, 206);
+  let built = 0;
   for (const o of fix.open) {
+    if (++built % 50 === 0) await ctx.yieldBatch();
     const p = o.b.pts, n = p.length; let cx = 0, cy = 0; for (const q of p) { cx += q[0] / n; cy += q[1] / n; } const col = srgb(...o.c.map((v) => Math.max(40, v)));
     const inset = p.map(([x, y]) => { const d = Math.hypot(cx - x, cy - y) || 1, k = Math.min(0.5, d * 0.2) / d; return [x + (cx - x) * k, y + (cy - y) * k]; });
     const along = (gap, f) => { for (let i = 0; i < n; i++) { const a = inset[i], c = inset[(i + 1) % n], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.8 && n > 5 && i % 3) continue; const m = Math.max(1, Math.round(L / gap)); for (let j = 0; j < m; j++) f(a[0] + (c[0] - a[0]) * j / m, a[1] + (c[1] - a[1]) * j / m); } };

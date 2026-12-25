@@ -71,14 +71,15 @@ export async function warmGPU(renderer, scene, camera, sun, post, tick, uniforms
     if (compile) programs.push(m);
   });
 
+  await tick();
   const target = new THREE.WebGLRenderTarget(1, 1);
   // The phone path shades directly to the canvas. Compile its real sRGB
   // programs there, then bind buffers offscreen with one cheap material.
   if (!post) stage.overrideMaterial = new THREE.MeshBasicMaterial();
   const pending = [], group = new THREE.Group();
   try {
-    for (let i = 0; i < programs.length; i += 16) {
-      group.children = programs.slice(i, i + 16);
+    for (let i = 0; i < programs.length; i += 8) {
+      group.children = programs.slice(i, i + 8);
       const previous = renderer.getRenderTarget();
       try {
         renderer.setRenderTarget(post ? target : null);

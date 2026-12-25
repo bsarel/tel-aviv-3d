@@ -36,7 +36,9 @@ export async function createStreets(ctx) { // { kerbs, tiles, ways, names, R, rc
     return true; }
   // ---- crossings: stripes from kerb to kerb, a dropped edge with warning studs on both pavements
   await ctx.yieldBatch();
-  const cells = new Map(), C = 40; for (const r of ctx.R.list) { if (!K.has(r.i)) continue; const L = line(r); for (let s = 0; s <= L.L; s += 12) { const q = L.at(s), key = Math.floor(q.x / C) * 100003 + Math.floor(q.y / C); let a = cells.get(key); if (!a) cells.set(key, (a = new Set())); a.add(r); } }
+  const cells = new Map(), C = 40; for (const r of ctx.R.list) {
+    if (r.i % 2500 === 0) await ctx.yieldBatch();
+    if (!K.has(r.i)) continue; const L = line(r); for (let s = 0; s <= L.L; s += 12) { const q = L.at(s), key = Math.floor(q.x / C) * 100003 + Math.floor(q.y / C); let a = cells.get(key); if (!a) cells.set(key, (a = new Set())); a.add(r); } }
   function onStreet(x, y, reach = 5) { let best = null, bd = reach; const seen = new Set(); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const r of cells.get((Math.floor(x / C) + i) * 100003 + Math.floor(y / C) + j) || []) { if (seen.has(r)) continue; seen.add(r); const p = r.pts, s = line(r).s; for (let k = 1; k < p.length; k++) { const dx = p[k][0] - p[k - 1][0], dy = p[k][1] - p[k - 1][1], L2 = dx * dx + dy * dy || 1e-6, t = Math.max(0, Math.min(1, ((x - p[k - 1][0]) * dx + (y - p[k - 1][1]) * dy) / L2)), d = Math.hypot(x - p[k - 1][0] - dx * t, y - p[k - 1][1] - dy * t); if (d < bd) { bd = d; best = { r, s: s[k - 1] + t * (s[k] - s[k - 1]), d, dx: dx / Math.sqrt(L2), dy: dy / Math.sqrt(L2) }; } } } return best; }
   const clear = kerbClearance(cells, C, line, kerbOff);
   const edge = (r, s, sd) => { for (const d of [0, 4, -4, 9, -9, 15, -15]) { const v = kerbOff(r, s + d, sd); if (v != null) return Math.min(v, r.w / 2 + 2.4); } return r.w / 2 + 0.15; };
@@ -57,7 +59,9 @@ export async function createStreets(ctx) { // { kerbs, tiles, ways, names, R, rc
     const s = turn.includes('S'); if (s) { bar(-2.4, 0, 1.1, 0, 0.16); head(1.0, 0, 1, 0, 1.4, 0.38); }
     for (const [c, k] of [['L', 1], ['R', -1]]) if (turn.includes(c)) { const u = s ? -0.6 : 0.8; if (!s) bar(-2.4, 0, u, 0, 0.16); bar(u - 0.05, 0, u + 0.55, k * 0.5, 0.18); head(u + 0.45, k * 0.42, 0.35, k * 0.94, 1.0, 0.42); } }
   await ctx.yieldBatch();
-  const DRV = /^(primary|secondary|tertiary|residential|unclassified|living_street|trunk|busway|motorway_link)/, node = new Map(); for (const r of ctx.R.list) { if ((r.flags & 4) || !DRV.test(ctx.rcls(r)) || !r.pts) continue; r.pts.forEach((p, i) => { const k = p[0] + '_' + p[1]; (node.get(k) || node.set(k, []).get(k)).push([r, i]); }); }
+  const DRV = /^(primary|secondary|tertiary|residential|unclassified|living_street|trunk|busway|motorway_link)/, node = new Map(); for (const r of ctx.R.list) {
+    if (r.i % 2500 === 0) await ctx.yieldBatch();
+    if ((r.flags & 4) || !DRV.test(ctx.rcls(r)) || !r.pts) continue; r.pts.forEach((p, i) => { const k = p[0] + '_' + p[1]; (node.get(k) || node.set(k, []).get(k)).push([r, i]); }); }
   function ends(p, me, dx, dy) { const o = { S: 0, L: 0, R: 0 }; let any = 0; for (const [r, i] of node.get(p[0] + '_' + p[1]) || []) for (const d of r.flags & 1 ? [1] : [1, -1]) { const q = r.pts[i + d]; if (!q || (r === me && (i + d === (i === 0 ? 1 : r.pts.length - 2)) && r.pts.length > 1 && me.pts[i] === p)) continue; const ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey) || 1, c = (ex * dx + ey * dy) / l, s = (dx * ey - dy * ex) / l; any++; if (c > 0.75) o.S = 1; else if (c > -0.75) o[s > 0 ? 'L' : 'R'] = 1; } return any ? o : null; } // where one may drive on from a junction
   function signals(pts) { // pts: signal points
     const G = new Map(), key = (x, y) => Math.floor(x / 30) * 100003 + Math.floor(y / 30); for (const p of pts) { const k = key(p.x, p.y); (G.get(k) || G.set(k, []).get(k)).push(p); }

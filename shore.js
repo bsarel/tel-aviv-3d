@@ -42,7 +42,16 @@ const LAMP_SPOTS = [ // where a deck or a quay lies between the poles of the reg
   ...[[-1905, 1290], [-1880, 1318], [-1858, 1350], [-1835, 1382], [-1812, 1412], [-1790, 1446], [-1885, 1275], [-1860, 1300], [-1835, 1335], [-1810, 1370], [-1788, 1405], [-1930, 1262], [-1865, 1275], [-1843, 1303], [-1818, 1335], [-1900, 1265], [-1795, 1375], [-1905, 1240]],
   ...[[-4106, -3758], [-4119, -3782], [-4129, -3808], [-4138, -3836], [-4144, -3866], [-4148, -3896], [-4090, -3738], [-4072, -3712], [-4052, -3690], [-4030, -3668], [-4012, -3645], [-4180, -4055], [-4180, -4085], [-4160, -4095]],
   ...[[-3968, -3690], [-3955, -3706], [-3930, -3664], [-3912, -3664], [-3890, -3676], [-3975, -3722], [-3890, -3655], [-3936, -3693], [-3922, -3695], [-3944, -3681], [-3912, -3688]], ...[[-2420, -545], [-2482, -772], [-2571, -1097], [-2742, -1615], [-2822, -1880], [-2890, -2090]]];
-export function addLamps(L, free) { let n = 0; for (const [x, y] of LAMP_SPOTS) { let near = 99; for (let i = 0; i < L.list.length; i++) { const d = Math.hypot(L.list[i][0] - x, L.list[i][1] - y); if (d < near) near = d; } if (near < 11 || !free(x, y)) continue; const old = x < -3880 && y > -3730; L.list.push([x, y, rnd(x) * 6.28, 1, old ? 3 : 1, old ? 3.9 : 4.5, old ? 'old' : 'disc']); L.pos.push(x, old ? 3.9 : 4.4, -y); L.size.push(old ? 7 : 8); n++; } return n; }
+export function addLamps(L, free) {
+  let n = 0;
+  for (const [x, y] of LAMP_SPOTS) {
+    // Only the 11 m clearance matters. Reject distant lamps before computing distance.
+    const near = L.list.some(p => Math.abs(p[0] - x) < 11 && Math.hypot(p[0] - x, p[1] - y) < 11);
+    if (near || !free(x, y)) continue;
+    const old = x < -3880 && y > -3730; L.list.push([x, y, rnd(x) * 6.28, 1, old ? 3 : 1, old ? 3.9 : 4.5, old ? 'old' : 'disc']); L.pos.push(x, old ? 3.9 : 4.4, -y); L.size.push(old ? 7 : 8); n++;
+  }
+  return n;
+}
 
 export function buildShore({ world, Lit, grain, LAYER, lowq, flat, surface, inside, roadGap, groundKind, many, paint, pathGap }) {
   const t0 = performance.now(), K = new Make(), Z = new Make(), log = {}, ok = (x, y, g = 0.4) => !inside(x, y) && roadGap(x, y) > g; // K: painted things, Z: stone

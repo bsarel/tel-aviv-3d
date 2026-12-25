@@ -10,7 +10,7 @@ export async function indexLayer(mesh, tick) {
   let previous;
   const starts = [], ends = [];
   for (let i = 0; i < length; i += 3) {
-    if (i % 180000 === 0) await tick();
+    if (i % 60000 === 0) await tick();
     const a = source ? source[i] : i;
     const key = Math.floor(p.getX(a) / 200) * 100003 + Math.floor(p.getZ(a) / 200);
     let cell = cells.get(key);

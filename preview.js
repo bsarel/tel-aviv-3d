@@ -1,11 +1,12 @@
 // Draw the survey around the camera while the detailed city loads.
 // The two scenes share one canvas, projection and MapControls instance.
+import { previewInput } from './preview-input.mjs?v=1';
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
 export const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 export const camera = new THREE.PerspectiveCamera(38, 1, 1.5, 30000);
-export const controls = new MapControls(camera, renderer.domElement);
+export const controls = new MapControls(camera, previewInput(renderer.domElement, () => active));
 export const LOWQ = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 export const PR_MAX = Math.min(devicePixelRatio, LOWQ ? 1.5 : 1.75);
 const $ = id => document.getElementById(id);
@@ -214,16 +215,17 @@ function fillView() {
   });
 }
 
+function drawPreview() {
+  if (queued) cancelAnimationFrame(queued);
+  queued = 0;
+  if (!active || !tiles.size) return;
+  renderer.render(scene, camera);
+  drawLabels();
+  fillView();
+}
+
 function requestDraw() {
-  if (!active || queued) return;
-  queued = true;
-  requestAnimationFrame(() => {
-    queued = false;
-    if (!active || !tiles.size) return;
-    renderer.render(scene, camera);
-    drawLabels();
-    fillView();
-  });
+  if (active && !queued) queued = requestAnimationFrame(drawPreview);
 }
 
 export const PLACE_HE = { Rothschild: 'שדרות רוטשילד', Azrieli: 'עזריאלי', 'Old Jaffa': 'יפו העתיקה', Florentin: 'פלורנטין', 'Dizengoff Sq.': 'כיכר דיזנגוף', 'Old Port': 'נמל תל אביב', 'Yarkon Park': 'פארק הירקון', 'Ramat Aviv': 'רמת אביב', 'Savidor station': 'תחנת סבידור' };
@@ -268,24 +270,39 @@ async function start() {
 
 let pendingPaint = null, lastYield = 0;
 function onInput() {
-  requestDraw();
-  if (pendingPaint || !active || document.hidden) return;
-  // Let the preview draw and reach the next paint opportunity before
-  // resuming heavy work. All concurrent builders wait on the same frame.
-  pendingPaint = new Promise(resolve => {
-    const timer = setTimeout(resolve, 40);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      clearTimeout(timer);
-      resolve();
-    }));
-  }).finally(() => { pendingPaint = null; });
+  if (!active || document.hidden) {
+    requestDraw();
+    return;
+  }
+  // Coalesce the two fingers into one high priority draw. Submitting
+  // before the next animation callback avoids waiting an extra frame.
+  if (pendingPaint) {
+    requestDraw();
+    return;
+  }
+  const submit = () => {
+    if (!active) return;
+    drawPreview();
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, 40);
+      requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+    });
+  };
+  pendingPaint = (globalThis.scheduler?.postTask
+    ? scheduler.postTask(submit, { priority: 'user-blocking' })
+    : Promise.resolve().then(submit)).finally(() => { pendingPaint = null; });
 }
 
 export async function tick() {
-  // Coalesce tiny batches while leaving room for queued input.
-  if (!pendingPaint && performance.now() - lastYield < 2) return;
-  if (globalThis.scheduler?.postTask) await scheduler.postTask(() => {}, { priority: 'background' });
-  else await new Promise(resolve => setTimeout(resolve, 0));
+  const elapsed = performance.now() - lastYield;
+  if (!pendingPaint && elapsed < 2) return;
+  // A ready background task can run again while touch input is still
+  // coming from the compositor. After overrunning a frame, leave a short
+  // gap before the next batch, especially between large texture uploads.
+  const delay = LOWQ && active && !document.hidden && lastYield && elapsed > 22
+    ? Math.min(12, elapsed / 4) : 0;
+  if (globalThis.scheduler?.postTask) await scheduler.postTask(() => {}, { priority: 'background', delay });
+  else await new Promise(resolve => setTimeout(resolve, delay));
   if (pendingPaint) await pendingPaint;
   lastYield = performance.now();
 }

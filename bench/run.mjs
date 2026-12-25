@@ -1,7 +1,6 @@
 import { trackLoading, loadingStats } from './loading.mjs';
 import { observeMap, interact } from './interaction.mjs';
-import { gzipSync } from 'node:zlib';
-import { setTimeout as delay } from 'node:timers/promises';
+import { mobileServer } from './mobile-server.mjs';
 import { chromium } from 'playwright';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, resolve, join } from 'node:path';
@@ -15,13 +14,21 @@ const { values } = parseArgs({ options: {
   frames: { type: 'string', default: '120' }, mobile: { type: 'boolean', default: false },
   loading: { type: 'boolean', default: false }, fallback: { type: 'boolean', default: false },
   interaction: { type: 'boolean', default: false }, network: { type: 'boolean', default: false },
-  full: { type: 'boolean', default: false },
+  full: { type: 'boolean', default: false }, pinch: { type: 'boolean', default: false },
+  warm: { type: 'boolean', default: false }, mbps: { type: 'string' }, latency: { type: 'string' },
   'no-tree-plan': { type: 'boolean', default: false },
   channel: { type: 'string', default: 'chrome' },
 }});
 if (values.full && !values.loading) throw Error('--full requires --loading');
 if (values.loading && values.interaction) throw Error('Choose --loading or --interaction');
-if (values.network && !values.interaction) throw Error('--network requires --interaction');
+if (values.pinch && !(values.loading && values.mobile)) throw Error('--pinch requires --mobile --loading');
+if (values.network && !(values.interaction || values.loading)) throw Error('--network requires --interaction or --loading');
+if ((values.mbps || values.latency) && !values.network) throw Error('Use --network with --mbps or --latency');
+if (values.warm && !(values.network && values.full && values.pinch)) throw Error('--warm requires --network --full --pinch');
+const network = values.network ? { warm: values.warm, mbps: Number(values.mbps ?? 10), latencyMs: Number(values.latency ?? 50) } : null;
+if (network && !(network.mbps > 0 && network.latencyMs >= 0 && Number.isFinite(network.mbps + network.latencyMs))) {
+  throw Error('Invalid network profile');
+}
 if (!values.out) throw Error('Supply --out .bench/baseline or another new directory');
 const frames = Number(values.frames);
 if (!Number.isInteger(frames) || frames < 10) throw Error('Need at least 10 frames');
@@ -40,7 +47,9 @@ function instrument(source) {
     if (source.split(token).length !== 2) throw Error('Missing or ambiguous benchmark hook: ' + token);
     source = source.replace(token, () => value);
   }
-  replace('prepareGrounds(D);', 'window.dataReady = performance.now(); prepareGrounds(D);');
+  if (source.includes('const detailsReady = ')) {
+    replace('detailsReady.catch(', 'detailsReady.then(() => { window.dataReady = performance.now(); }, () => {}); detailsReady.catch(');
+  } else replace('prepareGrounds(D);', 'window.dataReady = performance.now(); prepareGrounds(D);');
   replace('loadMaterials(LOWQ, renderer).catch', 'window.materialsReady = loadMaterials(LOWQ, renderer); window.materialsReady.catch');
   replace('renderer.setAnimationLoop(frameLoop);', `
     renderer.info.autoReset = false;
@@ -86,6 +95,7 @@ function instrument(source) {
   return source.replaceAll('performance.now() / 1000', '(window.simTime ?? 0) / 1000');
 }
 
+let server;
 const browser = await chromium.launch({ headless: true, channel: values.channel, args: ['--enable-gpu'] });
 try {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: values.mobile,
@@ -94,13 +104,13 @@ try {
   page.on('worker', worker => workers.push(worker.url()));
   if (values.fallback) await page.addInitScript(() => { window.Worker = undefined; });
   page.on('requestfailed', r => {
-    if (r.url().startsWith('http://localhost') || r.url().includes('jsdelivr')) recordError(r.url());
+    if (r.url().startsWith('http://localhost') || r.url().startsWith('http://127.0.0.1:') || r.url().includes('jsdelivr')) recordError(r.url());
   });
   const recordError = message => {
     console.error(message.slice(0, 400));
     if (!page.isClosed()) page.close().catch(() => {});
   };
-  page.on('pageerror', e => recordError(e.message));
+  page.on('pageerror', e => recordError(e.stack || e.message));
   page.on('console', msg => {
     if (!values.fallback && msg.text().startsWith('Geometry worker unavailable')) recordError(msg.text());
     if (msg.text().startsWith('Graphics warm-up skipped')) recordError(msg.text());
@@ -127,7 +137,39 @@ try {
   const trafficScene = life.replace('createTraffic({ ...X,', 'createTraffic({ ...X, rnd: window.trafficRandom,');
   const source = await readFile(join(root, 'app.js'), 'utf8');
   if (values.interaction) await page.addInitScript(observeMap);
-  if (values.loading) await page.addInitScript(trackLoading);
+  let stopPinch, warming = values.warm;
+  if (values.pinch) {
+    const cdp = await page.context().newCDPSession(page);
+    const x = viewport.width / 2, y = viewport.height / 2;
+    let timer, stopped = false;
+    const send = (radius, type) => cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: radius ? [x - radius, x + radius].map((x, id) => ({ id: id + 1, x, y })) : [],
+    });
+    // Keep the input clock outside the page so a busy main thread cannot
+    // postpone input generation. Use the document's navigation time origin.
+    await page.exposeFunction('beginPinch', async (due, interval) => {
+      if (warming) return;
+      await send(48, 'touchStart');
+      let outward = true;
+      function schedule() {
+        if (stopped || page.isClosed()) return;
+        timer = setTimeout(() => {
+          send(outward ? 64 : 48, 'touchMove').catch(e => { if (!stopped) recordError(e.message); });
+          outward = !outward;
+          due += interval;
+          schedule();
+        }, Math.max(0, Math.ceil(due - Date.now())));
+        timer.unref();
+      }
+      schedule();
+    });
+    stopPinch = async () => {
+      stopped = true;
+      clearTimeout(timer);
+      await send(0, 'touchEnd');
+    };
+  }
+  if (values.loading) await page.addInitScript(trackLoading, values.pinch ?? false);
   const hasPlan = source.includes('loadPlan(dataRelease)');
   const capture = values.full
     ? '  drawScene(); window.capturePose(renderer, camera, controls, true, !!(life && matU.uMOn.value));'
@@ -136,11 +178,26 @@ try {
     ? source.replace('  drawScene();', capture)
     : instrument(source);
   const modules = new Set(['three.module.js', 'MapControls.js', 'OrbitControls.js', 'BufferGeometryUtils.js']);
-  // Optional transfer model for intercepted fixtures. All responses share one
-  // 10 Mbit/s queue and each request costs 50 ms before the first byte.
-  let available = 0;
-  const network = values.network ? { mbps: 10, latencyMs: 50 } : null;
-  await page.context().route('**/*', async route => {
+  const transfers = [];
+  function instrumentFile(path, data) {
+    if ((values.interaction || values.loading) && path === 'preview.js') {
+      return data.toString().replace('renderer.render(scene, camera);',
+        'renderer.render(scene, camera); window.capturePose(renderer, camera, controls, false);');
+    }
+    if (path === 'tree-plan.bin' && values['no-tree-plan']) return null;
+    if (path === 'life.js') return trafficScene;
+    if (path === 'app.js') return app;
+  }
+  if (network || values.pinch) {
+    server = await mobileServer({ root, network, transfers, instrument: instrumentFile, fail: recordError });
+    // Playwright routing disables Chrome's HTTP cache. Only intercept
+    // external services here, keeping native caching for the local origin.
+    const session = await page.context().newCDPSession(page);
+    session.on('Fetch.requestPaused', ({ requestId }) => {
+      session.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {});
+    });
+    await session.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
+  } else await page.context().route('**/*', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(1) || 'index.html';
     if (path.includes('..') || !/^[\w./@-]+$/.test(path)) return route.abort();
@@ -148,34 +205,34 @@ try {
     if (!three && url.origin !== 'http://localhost') return route.abort();
     const file = three ? resolve('node_modules/three', path.slice('npm/three@0.160.0/'.length)) : join(root, path);
     try {
-      if (network) {
-        const data = await readFile(file);
-        const bytes = /\.(js|json|html|css|txt)$/.test(path) ? gzipSync(data).length : data.length;
-        const now = performance.now();
-        available = Math.max(now + network.latencyMs, available) + bytes * 8 / (network.mbps * 1000);
-        await delay(available - now, undefined, { ref: false });
-        if (page.isClosed()) return;
-      }
-      if ((values.interaction || values.loading) && path === 'preview.js') {
-        const preview = await readFile(file, 'utf8');
-        return route.fulfill({ body: preview.replace('renderer.render(scene, camera);',
-          'renderer.render(scene, camera); window.capturePose(renderer, camera, controls, false);'), contentType: 'text/javascript' });
-      }
-      if (path === 'tree-plan.bin' && values['no-tree-plan']) return route.fulfill({ status: 204 });
-      if (path === 'life.js') return route.fulfill({ body: trafficScene, contentType: 'text/javascript' });
-      if (path === 'app.js') return route.fulfill({ body: app, contentType: 'text/javascript' });
+      const body = instrumentFile(path, path === 'preview.js' ? await readFile(file) : null);
+      if (body === null) return route.fulfill({ status: 204 });
+      if (body) return route.fulfill({ body, contentType: 'text/javascript' });
       await route.fulfill({ path: file, headers: three ? { 'access-control-allow-origin': '*' } : {} });
     }
     catch (e) { recordError(e.message); await route.abort(); }
   });
-  await page.goto('http://localhost/#t=day&l=en', { waitUntil: 'commit' });
+  const url = (server?.origin ?? 'http://localhost') + '/#t=day&l=en';
+  if (warming) {
+    await page.goto(url, { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.loadingTrace, null, { timeout: 120000 });
+    await page.goto('about:blank');
+    workers.length = transfers.length = 0;
+    warming = false;
+  }
+  await page.goto(url, { waitUntil: 'commit' });
   if (values.loading) {
     const trace = await (await page.waitForFunction(() => window.loadingTrace, null, { timeout: 120000 })).jsonValue();
+    await stopPinch?.();
     const stats = loadingStats(trace);
+    if (network) {
+      stats.transferBytes = transfers.reduce((sum, item) => sum + item.bytes, 0);
+      stats.minTransferMs = Math.round(stats.transferBytes * 8 / network.mbps / 1000);
+    }
     if (values.full && !trace.cityMs) throw Error('Missing full-detail capture');
     console.log(stats);
     await writeFile(join(out, 'loading.json'), JSON.stringify({ revision: report.revision, dirty: report.dirty,
-      viewport, browser: browser.version(), workers, fallback: values.fallback, full: values.full, stats, trace }, null, 2));
+      viewport, browser: browser.version(), workers, fallback: values.fallback, full: values.full, network, transfers, stats, trace }, null, 2));
   } else if (values.interaction) {
     const { png, interaction } = await interact(page, values.mobile);
     await writeFile(join(out, 'interactive.png'), png);
@@ -217,5 +274,6 @@ try {
     throw Error('Geometry worker did not start');
   }
 } finally {
+  server?.close();
   await browser.close();
 }

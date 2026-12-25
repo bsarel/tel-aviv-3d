@@ -7,9 +7,11 @@ const dirs = args.filter(d => d !== '--after');
 const runs = await Promise.all(dirs.map(async dir =>
   JSON.parse(await readFile(join(dir, 'loading.json'), 'utf8'))));
 const { browser, viewport } = runs[0];
+const input = runs[0].trace.input ?? 'wheel';
 for (const run of runs) {
   if (run.browser !== browser || JSON.stringify(run.viewport) !== JSON.stringify(viewport) ||
-      run.trace.interval !== runs[0].trace.interval || !!run.full !== !!runs[0].full) throw Error('Mismatched browser, viewport or input schedule');
+      (run.trace.input ?? 'wheel') !== input || JSON.stringify(run.network ?? null) !== JSON.stringify(runs[0].network ?? null) ||
+      run.trace.interval !== runs[0].trace.interval || !!run.full !== !!runs[0].full) throw Error('Mismatched browser, viewport, network or input schedule');
 }
 
 const before = runs.slice(0, split), after = runs.slice(split);
@@ -19,8 +21,8 @@ const median = values => {
   return (values[i] + values[values.length - 1 - i]) / 2;
 };
 const metrics = {
-  'Zoom response p50 (ms)': s => s.wheelMs.p50,
-  'Zoom response p95 (ms)': s => s.wheelMs.p95,
+  'Zoom response p50 (ms)': s => s[input + 'Ms'].p50,
+  'Zoom response p95 (ms)': s => s[input + 'Ms'].p95,
   'Skipped or unfinished inputs': s => s.missed,
   'Time beyond 50 ms per frame (ms)': s => s.blockedMs,
   'Wait for next frame p95 (ms)': s => s.frameWaitMs.p95,
@@ -45,7 +47,20 @@ const rows = Object.entries(metrics).map(([name, value]) => {
   const [a,b] = [before, after].map(group => median(group.map(r => value(r.stats, r.trace))));
   return { name, before: +a.toFixed(2), after: +b.toFixed(2), change: a ? ((b / a - 1)*100).toFixed(1) + '%' : '—' };
 });
+// Short runs often have fewer than twenty completed inputs, so their
+// nearest-rank p95 is the maximum. Keep that series and show all probes too.
+function pooled(group) {
+  const values = group.flatMap(r => r.trace.probes.map(p => p.ms - p.due)).sort((a, b) => a - b);
+  return {
+    responses: values.length,
+    missed: group.reduce((total, r) => total + r.stats.missed, 0),
+    p95: +values[Math.ceil(.95 * values.length) - 1].toFixed(1),
+    maxGap: Math.max(...group.map(r => r.stats.worstGapMs)),
+  };
+}
+const totals = { Before: pooled(before), After: pooled(after) };
 console.table(rows);
+console.table(totals);
 const escape = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const seconds = ms => (ms / 1000).toFixed(2) + ' s';
 const scale = Math.ceil(Math.max(...runs.map(r => r.trace.end)) / 1000);
@@ -83,12 +98,16 @@ h1,h2{line-height:1.15}h2{margin-top:2em}svg{display:block}p{margin-bottom:.45re
 <table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>
 ${rows.map(r => '<tr>' + Object.values(r).map(v => '<td>' + escape(v) + '</td>').join('') + '</tr>').join('')}
 </tbody></table>
+<h2>All runs combined</h2>
+<table><thead><tr><th>Group</th><th>Responses</th><th>Missed</th><th>Pooled zoom p95 (ms)</th><th>Worst gap (ms)</th></tr></thead>
+<tbody>${Object.entries(totals).map(([name, t]) => '<tr><td>' + name + '</td><td>' + t.responses + '</td><td>' +
+  t.missed + '</td><td>' + t.p95 + '</td><td>' + t.maxGap + '</td></tr>').join('')}</tbody></table>
 <h2>From navigation through the last measured draw</h2>
 <p>Each row spans 0–${scale} seconds. Grey covers the first preview through the detailed frame.
 <b style="color:#bc4a2c">Orange</b> shows the portion of each frame gap beyond 50 ms.
-<b style="color:#076997">Blue</b> shows scheduled wheel inputs through their rendered response. ${runs[0].full ? 'The purple line marks the first city frame. Timing continues through textures and street life.' : ''} Hover for details.</p>
+<b style="color:#076997">Blue</b> shows scheduled zoom inputs through their rendered response. ${runs[0].full ? 'The purple line marks the first city frame. Timing continues through textures and street life.' : ''} Hover for details.</p>
 ${runs.map(timeline).join('')}
-<p>Alternating synthetic wheel events every ${Number(runs[0].trace.interval)} ms. Zoom percentiles cover completed inputs.
+<p>Alternating ${input === 'pinch' ? 'two-finger pinch moves' : 'synthetic wheel events'} every ${Number(runs[0].trace.interval)} ms. ${runs[0].network ? runs[0].network.mbps + ' Mbit/s shared, ' + runs[0].network.latencyMs + ' ms request latency, ' + (runs[0].network.warm ? 'repeat visit.' : 'cold cache.') : 'Local fixtures.'} Zoom percentiles cover completed inputs.
 The frame wait samples every 10 ms and includes stalls that prevented input dispatch. Timing uses animation frames as a paint proxy.</p></html>`;
 const file = join(dirs[split], 'loading.html');
 await writeFile(file, html);

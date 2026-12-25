@@ -45,7 +45,7 @@ Add `--root /path/to/previous/checkout` for the baseline. The test still saves i
 - `visibleMs` measures navigation to the first drawn map with an unobstructed canvas centre. The test waits for the next animation frame after submission to allow a paint. This is a browser timing proxy for display.
 - `panMs` includes a mouse or one-finger drag moving the map target by over one metre. `usableMs` includes that drag followed by a wheel or two-finger pinch reducing camera distance by at least 1%. Both movements must appear in rendered poses. The test includes automation overhead.
 - `detailedMs` uses the same observation for the detailed scene. When the preview appears, the test requires both gestures to complete there. The first detailed pose must preserve every camera and target coordinate within one centimetre.
-- `--network` adds an illustrative transfer model to the local interaction test. Each request waits 50 ms and its response uses a shared 10 Mbit/s queue in request-ready order. Sizes use gzip for text and file size for binary assets. This model excludes connection setup, browser prioritization, server load and packet loss. It does not simulate a phone CPU.
+- `--network` uses the [shared mobile link](#touch-zoom-on-a-mobile-connection) for the local interaction test.
 - The regular fixed-camera report also records `navigableMs` from the preview's first paint opportunity. It uses full frame submission as a fallback for older builds. Use the interaction test to decide whether navigation meets the budget.
 
 ### Updating the preview
@@ -68,7 +68,7 @@ npm run bench:loading -- .bench/load-before --after .bench/load-after
 
 Pass multiple directories on each side of `--after` to compare medians across runs. The first candidate directory receives a standalone `loading.html` with a timeline for each run. The raw `loading.json` includes timestamps, loading stages, worker URLs and counters.
 
-- The test starts at the first visible preview. It sends a synthetic wheel input at the centre after 100 ms, then alternates direction every 450 ms through the first detailed render. The touch profile runs the same workload to isolate viewport and quality settings. Use `--interaction --mobile` separately for browser touch and pinch events.
+- The test starts at the first visible preview. It sends a synthetic wheel input at the centre after 100 ms, then alternates direction every 450 ms through the first detailed render. By default the touch profile runs the same workload to isolate viewport and quality settings. Use `--interaction --mobile` separately for browser touch and pinch events.
 - Each response runs from the scheduled deadline through a changed camera distance in a submitted frame and the next animation frame. This includes time spent waiting for the browser to dispatch the event. Paint timing is approximate. A blocked event loop skips overdue slots, and a pending zoom must render before the next reversal. The report counts skipped and unfinished slots separately from completed response percentiles.
 - A separate animation-frame trace covers the entire interval including the final draw. Every 10 ms of elapsed time, the analysis estimates the wait to the next callback. It also sums the portion of each gap above 50 ms. Both measurements include time when no inputs could be sent. They can include GPU and scheduling delays. They are not CPU profiler measurements.
 - The final gap ends at the first detailed frame's paint opportunity. The pre-handoff maximum excludes just that gap. The overview, close-up, pan and night pixel tests still run independently.
@@ -103,3 +103,23 @@ Run `npm run build:trees` after changing survey data or placement rules. The gen
 Change the data release in `app.js` when publishing new data, including JSON inputs. Bump the version in `tree-plan.mjs` for changes to placement logic, candidate order or binary format. The loader checks the version, release, binary survey fingerprint, counts and code ranges. With a missing or unusable asset the browser runs the original placement calculations. The fallback is slower.
 
 See the [tree preparation measurements](trees.md) for results and limitations.
+
+## Touch zoom on a mobile connection
+
+Use the same harness for both checkouts. Run one browser at a time. Each output directory must be new.
+
+```sh
+npm run bench -- --mobile --loading --full --pinch --network --root ../previous --out .bench/pinch-before
+npm run bench -- --mobile --loading --full --pinch --network --out .bench/pinch-after
+npm run bench:loading -- .bench/pinch-before --after .bench/pinch-after
+npm run bench -- --mobile --loading --full --pinch --network --mbps 50 --latency 30 --out .bench/fast
+npm run bench -- --mobile --loading --full --pinch --network --warm --out .bench/repeat
+```
+
+- `--pinch` starts two touch points 96 CSS pixels apart. Chrome receives trusted two-finger moves alternating between 128 and 96 pixels. An external timer schedules the first move 100 ms after the preview and subsequent moves every 450 ms, even when page JavaScript is blocked. This tests repeated zoom steps during loading. It does not measure continuous gesture tracking or physical touchscreen latency.
+- `loading.json` includes the deadline, browser timestamp, event receipt, first submitted frame with a camera distance change over one metre and the following animation frame. The response includes injection and queueing. Missed or unfinished moves are reported separately. With fewer than 20 responses the nearest-rank p95 is the maximum.
+- `--network` adds 50 ms per request and shares 10 Mbit/s across active responses on a loopback HTTP server. Set `--mbps` and `--latency` to vary the link. Chrome loads the pinned Three.js modules from the same origin. The server gzips text and streams binary assets as stored. `transfers` records requested body sizes before benchmark instrumentation, excluding headers. `minTransferMs` estimates how long these bodies alone take at the configured bandwidth. Connection setup, mobile CPU/GPU limits, radio variability, packet loss and live data services are outside this model.
+- `--warm` loads the full scene once without gestures and navigates away before measuring a fresh document in the same browser context. The fixture server gives static assets an hour of cache freshness. Check the measured bytes for cache misses. A deployed site's cache policy can differ.
+- Run `--mobile --interaction --network` separately to check panning, pinch and camera continuity. Retain `--mobile --loading --full` for the historical wheel comparison. Loading comparisons reject different inputs, link settings and cache modes.
+
+See [touch zoom measurements](zoom.md) for results.

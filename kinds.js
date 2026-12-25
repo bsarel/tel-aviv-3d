@@ -65,8 +65,11 @@ const cutRing = (p, f) => { const o = []; for (let i = 0; i < p.length; i++) { c
 
 export const KIND_LABEL = { office: ['Offices', 'משרדים'], work: ['Workshops', 'בתי מלאכה'], hall: ['Industrial hall', 'אולם תעשייה'], garage: ['Garage', 'מוסך'], school: ['School', 'בית ספר'], kinder: ['Kindergarten', 'גן ילדים'], univ: ['University or college', 'אוניברסיטה או מכללה'], hosp: ['Hospital', 'בית חולים'], clinic: ['Clinic', 'מרפאה'], syn: ['Synagogue', 'בית כנסת'], church: ['Church', 'כנסייה'], comm: ['Community or culture', 'קהילה ותרבות'], sport: ['Sports hall', 'אולם ספורט'], mall: ['Shopping centre', 'מרכז קניות'], super: ['Supermarket or large store', 'סופרמרקט או חנות גדולה'], retail: ['Shops', 'חנויות'], hotel: ['Hotel', 'מלון'], dorm: ['Student housing', 'מעונות סטודנטים'], old: ['Home for the elderly', 'בית אבות'], parking: ['Car park', 'חניון'], event: ['Event hall', 'אולם אירועים'] };
 
-export function prepareKinds(D, B) { // right after the buildings are parsed; no record is moved
+export function addKindTrees(D) {
   if (D.kinds.trees && D.kinds.trees.length) { const T = D.kinds.trees, src = new Uint8Array(D.trees.buffer ? D.trees.buffer.slice(D.trees.byteOffset, D.trees.byteOffset + D.trees.byteLength) : D.trees), n = new DataView(src.buffer).getUint32(0, true), out = new Uint8Array(4 + (n + T.length) * 8), v = new DataView(out.buffer), Q = 1 / D.meta.q; out.set(src.subarray(0, 4 + n * 8)); v.setUint32(0, n + T.length, true); void Q; T.forEach(([x, y, sp, a, b], i) => { const o = 4 + (n + i) * 8; v.setInt16(o, Math.round(x * D.meta.q), true); v.setInt16(o + 2, Math.round(y * D.meta.q), true); out[o + 4] = sp; out[o + 5] = 4; out[o + 6] = a; out[o + 7] = b; }); D.trees = out.buffer; } // the belt of trees round a walled compound
+}
+
+export function prepareKinds(D, B) { // right after the buildings are parsed; no record is moved
   const K = D.kinds, by = new Map(), court = new Map(Object.entries(K.courts).map(([i, c]) => [+i, c])), counts = { kinds: K.b.length, courts: 0, holes: 0 };
   for (const [i, k, st] of K.b) { const b = B.list[i]; if (!b) continue; by.set(i, K.kinds[k]); b.kind = K.kinds[k]; b.kst = st; }
   for (const i of K.nohome) if (B.list[i]) B.list[i].nohome = true;
@@ -81,7 +84,7 @@ export function prepareKinds(D, B) { // right after the buildings are parsed; no
       const c = court.get(b.i); if (!c || p.length < 3) return p; let q = area(p) < 0 ? p.slice().reverse() : p, br = new Set(); b.shift = []; for (const h of c) { const r = cut(q, h, br); if (!r) continue; q = r.p; br = r.br; b.shift.push([r.at, r.add]); counts.holes++; }
       if (!b.shift.length) return p; b.br = br; counts.courts++; this.doors(b); return q; } }; }
 
-export function dressKinds(KD, ctx) { // ctx: list, tab, roofC, shops (Set), roadDepth, year; before the walls are built
+export async function dressKinds(KD, ctx) { // ctx: list, tab, roofC, shops (Set), roadDepth, year; before the walls are built
   const { list, tab, roofC, shops } = ctx, n = {}, done = [], K = KD.K, solar = K.solar, halls = K.halls; KD.done = done; KD.roofs = []; KD.near = [];
   const own = new Set(K.own || []), old = new Set(K.old || []); for (const i of own) { const b = list[i]; if (!b || !b.pts || b.hidden) continue; b.vols = []; b.nohome = true; b.roofed = true; b.style = 7; } // built in quarters.js
   for (const i of old) { const b = list[i]; if (!b || !b.pts || b.lm || b.listed || b.vols) continue; b.style = 1; b.nohome = true; b.flags &= ~1; b.fresh = 0; b.top = undefined; b.oldTown = true; if (roofC[i * 4 + 3] !== 1) b.roofed = true; b.paint = rgb(pick(['#c3ab82', '#b9a27c', '#cdb68e', '#bfa987', '#d2c09c', '#b59d78', '#c9b18a'], hs(i, 41))).map((v) => v * (.95 + .08 * hs(i, 42))); } // Old Jaffa: stone, arches, no coolers or boilers
@@ -89,7 +92,9 @@ export function dressKinds(KD, ctx) { // ctx: list, tab, roofC, shops (Set), roa
   const q15 = (v) => Math.round(v / .15) * .15, sk = (s) => tab.get('', s), tintOf = (k, b) => [k & 255, k >> 8, Math.floor(hs(b.i) * 255)];
   const vol = (b, pts, y0, y1, s, o = {}) => { const k = sk(s); return { pts, y0, y1, variant: SKIN, tint: tintOf(k, b), sk: k, ry: o.ry ?? y1 - .9, ...o }; };
   const street = (P, i) => { const a = P[i], c = P[(i + 1) % P.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (l < 4) return false; const nx = (c[1] - a[1]) / l, ny = -(c[0] - a[0]) / l, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2; for (const d of [4, 9, 14]) if (ctx.roadDepth(mx + nx * d, my + ny * d) > -2) return true; return false; };
+  let dressed = 0;
   for (const [i, kind] of KD.by) {
+    if (++dressed % 500 === 0) await ctx.yieldBatch();
     const b = list[i]; if (!free(b)) { if (b && !own.has(i)) b.kind = undefined; continue; } if (area(b.pts) < 0) b.pts.reverse();
     const mapped = b.vols && b.vols.length, P = b.pts, A = Math.abs(area(P)), r = (k) => hs(i, k), y = b.year || (hs(i, 40) < .5 ? 1975 : 1995), h = Math.max(2.4, b.h), F = Math.max(1, b.floors), shop = shops.has(i), rk = roofC[i * 4 + 3], bx = boxOf(P);
     b.style = b.kst; b.nohome = true; n[kind] = (n[kind] || 0) + 1; const accent = pick(r(16) < (kind === 'kinder' ? .45 : .12) ? LIVELY : AC, r(6)), g0 = F > 1 ? clamp(h / F * 1.12, 3.1, 4.8) : h, up = (l) => q15(clamp((h - l - .9) / Math.max(1, F - 1), 2.7, 5)), one = q15(clamp((h - .9) / F, 2.4, 5.1));
