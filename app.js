@@ -1,16 +1,16 @@
 import { streetGrids, routeCell } from './street-grids.mjs?v=1';
 import { loadPlan, decodePlan, surveyId, offsetTree } from './tree-plan.mjs?v=1';
 import { roadClearance } from './clearance.mjs?v=1';
-import { warmGPU } from './gpu-warmup.mjs?v=2';
+import { warmGPU } from './gpu-warmup.mjs?v=3';
 import { closeVisibility } from './close-visibility.mjs?v=1';
-import { indexLayer } from './street-index.mjs?v=1';
+import { indexLayer } from './street-index.mjs?v=2';
 import * as THREE from 'three';
 import { signedArea, packFootprints } from './geometry.mjs?v=1';
 import { geometryPool } from './geometry-pool.js?v=2';
-import { renderer, camera, controls, LOWQ, PR_MAX, previewReady, finishPreview, groundU, tick, initialLanguage, PLACE_HE } from './preview.js?v=4';
+import { renderer, camera, controls, LOWQ, PR_MAX, previewReady, finishPreview, groundU, tick, initialLanguage, PLACE_HE } from './preview.js?v=5';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createNear } from './near.js?v=13';
-import { KIND, CANOPY, CROWN_R, SPECIES_LABEL, farShapes, createPlanting } from './trees.js?v=4';
+import { createNear } from './near.js?v=14';
+import { KIND, CANOPY, CROWN_R, SPECIES_LABEL, farShapes, createPlanting } from './trees.js?v=5';
 import { LAYER, matU, MAT_GLSL, loadMaterials, createPost } from './look.js?v=3';
 import { createFacades, wallColour } from './facades.js?v=14';
 import { createStreetLife, loadStreetModels } from './streetlife.js?v=13';
@@ -20,27 +20,27 @@ import { createMarketNight } from './markets_night.js?v=1';
 import { lampHalo, POOL, litBus, busU, openAt } from './night.js?v=6';
 import { createShops } from './shops.js?v=5';
 import { nCells, FRONT_GLSL, FRONT_MAIN, planArcades, arcadePiers, planFronts, planGates, createGates } from './fronts.js?v=5';
-import { applyFixes, buildFixes } from './fixes.js?v=2';
+import { applyFixes, buildFixes } from './fixes.js?v=3';
 import { createWater } from './water.js?v=3';
-import { shapeKirya, plantKirya, createKirya } from './kirya.js?v=12';
-import { parseFurniture, placeLamps, createFurniture } from './furniture.js?v=17';
+import { shapeKirya, plantKirya, createKirya } from './kirya.js?v=13';
+import { parseFurniture, placeLamps, createFurniture } from './furniture.js?v=18';
 import { prepareHuts } from './huts.js?v=1';
-import { prepareCoast, shoreLookup, seaMaterial, calmWater, openWater, buildCoast } from './coast.js?v=16';
-import { addLamps } from './shore.js?v=3';
+import { prepareCoast, shoreLookup, seaMaterial, calmWater, openWater, buildCoast } from './coast.js?v=17';
+import { addLamps } from './shore.js?v=4';
 import { level, rideLevel, setLevel, twoLevels, onRamps, lineLevel } from './level.js?v=5'; // the beach lies lower than the town
 import { standingCoaches } from './trains-kit.js?v=2';
 import { createTrains } from './trains.js?v=4'; // the trains of the live feed, on their tracks
-import { createBridges } from './bridges.js?v=9'; // the Ayalon in its channel, viaducts, ramps, footbridges
+import { createBridges } from './bridges.js?v=10'; // the Ayalon in its channel, viaducts, ramps, footbridges
 let BR = null;
 import { readEntrances, isOpenGround, floorH, pillarsOf, lobbyBox, lampGlow, createEntrances } from './entrances.js?v=10';
 import { SKIN_PARS, SKIN_READ, SKIN_MAIN, skinTable, applyTowers, createTowers } from './towers.js?v=3';
 import { stadium, OUTLINE as BLOOM_OUT } from './bloomfield.js?v=2';
 import { applyCivic, createCivic } from './civic.js?v=10';
-import { createStreets } from './streets.js?v=8';
-import { createStreets3d } from './streets3d.js?v=6';
-import { prepareKinds, dressKinds, createKinds, setBack, KIND_LABEL } from './kinds.js?v=10';
+import { createStreets } from './streets.js?v=9';
+import { createStreets3d } from './streets3d.js?v=7';
+import { addKindTrees, prepareKinds, dressKinds, createKinds, setBack, KIND_LABEL } from './kinds.js?v=11';
 import { tileRoof } from './quarters.js?v=8';
-import { prepareGrounds, createGrounds } from './grounds.js?v=6';
+import { prepareGrounds, createGrounds } from './grounds.js?v=7';
 import { createDrivers, fading } from './drivers.js?v=1'; // a driver for every live bus and tram
 
 const $ = (id) => document.getElementById(id);
@@ -77,16 +77,28 @@ const setLoad = (msg, v) => { $('load-msg').textContent = msg; if (v != null) $(
 await previewReady;
 const dataRelease = '20261223zz';
 const treePlanReady = loadPlan(dataRelease);
-const D = Object.fromEntries(await Promise.all(Object.entries(FILES).map(async ([k, f]) => {
-  const r = await fetch(`${f}?d=${dataRelease}`); if (!r.ok) /* the date moves when the data does, so nobody gets new code with old data */ throw new Error(`${f}: ${r.status}`);
-  const v = f.endsWith('.json') ? await r.json() : f.endsWith('.bin') ? await r.arrayBuffer() : fromB64(await r.text());
-  loaded++; setLoad(`Loading data ${loaded}/${Object.keys(FILES).length}`, loaded / Object.keys(FILES).length * 0.4);
-  return [k, v];
-})));
+// Download the next layer while building the current one. Request street
+// inputs first so large building and vegetation files cannot delay them.
+const walls = new Set(['buildings', 'addr', 'parts', 'roofs', 'fronts', 'towers', 'tw', 'roofc', 'entb', 'entj', 'kinds']);
+const late = new Set(['trees', 'groundTrees', 'treeFix', 'graph', 'transit', 'furn', 'coastb', 'planting', 'trains']);
+const files = Object.entries(FILES);
+const streets = files.filter(([key]) => !walls.has(key) && !late.has(key));
+async function loadSurvey(entries) {
+  return Object.fromEntries(await Promise.all(entries.map(async ([k, f]) => {
+    const r = await fetch(`${f}?d=${dataRelease}`);
+    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    const v = f.endsWith('.json') ? await r.json() : f.endsWith('.bin') ? await r.arrayBuffer() : fromB64(await r.text());
+    if (++loaded <= streets.length) setLoad(`Loading data ${loaded}/${streets.length}`, loaded / streets.length * .4);
+    return [k, v];
+  })));
+}
+const D = await loadSurvey(streets);
+const wallsReady = loadSurvey(files.filter(([key]) => walls.has(key)));
+const detailsReady = wallsReady.then(() => loadSurvey(files.filter(([key]) => late.has(key))));
+detailsReady.catch(() => {}); // propagate at the join below
 await tick();
-prepareGrounds(D); // courts, ponds, lots, dropped records, trees seen from the air: put right before anything reads them
+const prepareTrees = prepareGrounds(D);
 await tick();
-const treeSource = surveyId(D, dataRelease);
 const M = D.meta, QU = 1 / M.q;
 // ---- language: Hebrew and English, with RTL/LTR layout
 const URLH = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map((kv) => kv.split('=')));
@@ -148,17 +160,6 @@ const DICT = {
 const t = (k, v) => { let x = DICT[LANG][k] ?? DICT.en[k] ?? k; if (v && typeof x === 'string') for (const [a, b] of Object.entries(v)) x = x.replace(`{${a}}`, b); return x; };
 const isEn = () => LANG === 'en';
 const nf = (n) => Number(n).toLocaleString(isEn() ? 'en-US' : 'he-IL');
-// ---- GTFS (MOT): routes through Tel Aviv, their shapes and stops. Open Bus line_ref == GTFS route_id.
-const TR = D.transit;
-const SHAPES = TR.shapes.map((flat) => { const pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]); const cum = new Float64Array(pts.length); for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return { pts, cum, len: cum[cum.length - 1] }; });
-const ROUTES = TR.routes; // route_id -> {s, a, t, d, de, o, sh, st, sd, dir}
-const OP_EN = { 'דן': 'Dan', 'אגד': 'Egged', 'מטרופולין': 'Metropoline', 'סופרבוס': 'Superbus', 'קווים': 'Kavim', 'אלקטרה אפיקים': 'Electra Afikim', 'אפיקים': 'Afikim', 'תנופה': 'Tnufa', 'בית שמש אקספרס': 'Beit Shemesh Express', 'נתיב אקספרס': 'Nateev Express', 'גלים': 'Galim', 'יונייטד טורס': 'United Tours', 'רכבת ישראל': 'Israel Railways', 'אקסטרה': 'Extra', 'אקסטרה ירושלים': 'Extra Jerusalem', 'דן בדרום': 'Dan South', 'דן בצפון': 'Dan North', 'דן באר שבע': 'Dan Beer Sheva', 'תבל': 'Tevel', 'אודליה מוניות בעמ': 'Odelia', 'נסיעות ותיירות': 'Nesiot VeTayarut', 'דרך אגד עוטף ירושלים': 'Derech Egged', 'מועצה אזורית גולן': 'Golan Council', 'כפיר': 'Kfir', 'בירות התיירות': 'Birot Tourism', 'גי.בי.טורס': 'GB Tours', 'מטרופולין 15': 'Metropoline' };
-function routeMeta(lineRef) {
-  const rt = ROUTES[lineRef]; if (!rt) return null;
-  const ag = TR.agencies[rt.a] || {};
-  return { line: rt.s, op: ag.he || '', opEn: ag.en || OP_EN[ag.he] || '', to: rt.d, toEn: rt.de || '', rt, rail: rt.t === 0 };
-}
-
 await tick();
 // ------------------------------------------------------------------ parse binaries
 function parseBuildings(buf) {
@@ -184,11 +185,7 @@ function parseRoads(buf) {
   return { list, coords };
 }
 const LEVELS = setLevel(D.coast.low), COAST = prepareCoast(D), SHORE = shoreLookup(D.coast); // the real shoreline, and what the survey's boxes on the beach are
-const B = parseBuildings(D.buildings), R = parseRoads(D.roads);
-const FIX = applyFixes(D, B); // what the aerial photograph says about doubtful footprints
-const ENT = await readEntrances(D.entb, D.entj, B.list, M.streets); // doors, listed houses and plots: known before the walls are drawn
-const KD = prepareKinds(D, B); // what each building is really for, and the yards inside it
-const ADDR = new Uint16Array(D.addr);
+const R = parseRoads(D.roads);
 const RC = M.roadClasses, rcls = (r) => RC[r.cls];
 const ptsOf = (obj, coords) => { const p = new Array(obj.n); for (let k = 0; k < obj.n; k++) p[k] = [coords[(obj.off + k) * 2] * QU, coords[(obj.off + k) * 2 + 1] * QU]; return p; };
 // world: x = east, z = -north
@@ -198,8 +195,28 @@ await tick();
 // a city-wide set of copies split into neighbourhoods, so only the ones in view are drawn
 const chunks = [];
 function chunked(src, cell, reach) {
-  const m4 = new THREE.Matrix4(), by = new Map(); for (let i = 0; i < src.count; i++) { src.getMatrixAt(i, m4); const k = Math.floor(m4.elements[12] / cell) + '_' + Math.floor(m4.elements[14] / cell); let a = by.get(k); if (!a) by.set(k, (a = [])); const q = m4.clone(); if (src.instanceColor) src.getColorAt(i, q.tone = new THREE.Color()); a.push(q); }
-  const out = []; for (const a of by.values()) { const m = new THREE.InstancedMesh(src.geometry, src.material, a.length); m.userData.under = src.userData.under; a.forEach((x, i) => { m.setMatrixAt(i, x); if (x.tone) m.setColorAt(i, x.tone); }); m.castShadow = src.castShadow; m.renderOrder = src.renderOrder; m.computeBoundingSphere(); m.userData.reach = reach; world.add(m); out.push(m); } chunks.push(...out); return out;
+  // Keep source indices in each cell. Cloning a matrix and colour per
+  // instance produces a large burst of garbage while laying out roofs.
+  const by = new Map(), matrices = src.instanceMatrix.array;
+  for (let i = 0; i < src.count; i++) {
+    const k = Math.floor(matrices[i * 16 + 12] / cell) + '_' + Math.floor(matrices[i * 16 + 14] / cell);
+    let indices = by.get(k);
+    if (!indices) by.set(k, indices = []);
+    indices.push(i);
+  }
+  const out = [], matrix = new THREE.Matrix4(), tone = new THREE.Color();
+  for (const indices of by.values()) {
+    const m = new THREE.InstancedMesh(src.geometry, src.material, indices.length);
+    m.userData.under = src.userData.under;
+    indices.forEach((source, i) => {
+      src.getMatrixAt(source, matrix);
+      m.setMatrixAt(i, matrix);
+      if (src.instanceColor) {
+        src.getColorAt(source, tone);
+        m.setColorAt(i, tone);
+      }
+    });
+    m.castShadow = src.castShadow; m.renderOrder = src.renderOrder; m.computeBoundingSphere(); m.userData.reach = reach; world.add(m); out.push(m); } chunks.push(...out); return out;
 }
 // quality tier: phones and small touch screens get lighter shadows and textures; the frame loop also lowers the
 // drawing resolution when frames run slow and raises it again when there is room
@@ -323,7 +340,7 @@ const AREA_STYLE = {
 {
   const byKind = new Map();
   for (const [ai, a] of D.areas.entries()) {
-    if (ai % 1200 === 0) await tick();
+    if (ai % 450 === 0) await tick();
     const st = AREA_STYLE[a.k]; if (!st || D.pools[ai]) continue; // pools and ponds are drawn by water.js
     const toV = (flat) => { const v = []; for (let i = 0; i < flat.length; i += 2) v.push(new THREE.Vector2(flat[i], flat[i + 1])); return v; };
     const shape = new THREE.Shape(toV(a.r[0]));
@@ -353,6 +370,13 @@ const AREA_STYLE = {
     flatLayer(m, y);
   }
 }
+// Queue the large model assets behind the survey so they cannot hold up
+// building construction on a slow link. Consumers handle any errors.
+let streetModels = wallsReady.then(() => loadStreetModels('?v=1'));
+let lifeModels = wallsReady.then(() => loadLifeModels('?v=1'));
+streetModels.catch(() => {});
+lifeModels.catch(() => {});
+
 setLoad('Laying out streets…', 0.45); await tick();
 
 // ------------------------------------------------------------------ roads: sidewalks, asphalt, paths, markings, crossings
@@ -478,7 +502,7 @@ const roadEnds = new Map();
 { // streets that ran into houses follow the gap between them, get as narrow as it is, or end at the wall (roadfix.json, by the aerial); a street a bus uses is never changed, and neither are the files of streets and routes
   const f = D.roadfix, P = (q) => { const o = []; for (let i = 0; i < q.length; i += 2) o.push([q[i] / 4, q[i + 1] / 4]); return o; }, put = (r, w4, q) => { if (q.length) { r.pts = P(q); r.w = w4 / 4; r.flags &= ~4; } else r.flags |= 4; }; if (f.n === R.list.length) { for (const [i, w4, q] of f.fix) put(R.list[i], w4, q); for (const [i, w4, q] of f.more) { const r = { ...R.list[i], i: R.list.length }; put(r, w4, q); R.list.push(r); } } }
 for (const r of R.list) {
-  if (r.i % 10000 === 0) await tick();
+  if (r.i % 3000 === 0) await tick();
   r.pts = r.pts || ptsOf(r, R.coords); if (WALK.has(rcls(r))) COAST.trim(r, (x, y) => groundKind(x, y) === 'water' && inPoly(nogoGrid.sea, x, y));
 }
 await tick();
@@ -486,7 +510,7 @@ BR = await createBridges({ yieldBatch: tick, J: D.bridges, roads: R.list, rails:
 await tick();
 const ST = await createStreets({ yieldBatch: tick, v: '?v=13', kerbs: D.kerbs, gaps: D.kgap, tiles: D.gnd, names: M.streets, ways: D.ways, R, rcls, strips, Strip, quad, surface, Lit, lowq: LOWQ, world, flatLayer, groundU }); // real kerbs, the ground by what it is made of, road paint
 for (const r of R.list) {
-  if (r.i % 1000 === 0) await tick();
+  if (r.i % 200 === 0) await tick();
   const c = rcls(r); const pts = r.pts; BR.own(strips, r.i);
   if (r.flags & 4) continue; // tunnels are not drawn
   if (DRIVE.has(c)) {
@@ -511,12 +535,18 @@ for (const r of R.list) {
 }
 await tick();
 const deadEnd = new Map(D.roadfix.ends.map((e) => [Math.round(e[0] * 2) + ',' + Math.round(e[1] * 2), e])); D.roadfix = null; // a street that ends nowhere ends square, with a kerb across it, or runs into the car park behind
-for (const [k, e] of roadEnds) { BR.own(strips, e.rid); const q = deadEnd.get(k); if (q) { if (q[6] && !q[5]) { disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); quad(strips.kerb, e.p[0] + q[2] * 0.14, e.p[1] + q[3] * 0.14, -q[3], q[2], q[4] + 0.6, 0.28); } continue; } if (e.sw) disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); disc(e.motor ? strips.motorway : strips.asphalt, e.p, e.w / 2, e.rid, 12); }
+let endsProcessed = 0;
+for (const [k, e] of roadEnds) {
+  if (++endsProcessed % 1500 === 0) await tick();
+  BR.own(strips, e.rid); const q = deadEnd.get(k); if (q) { if (q[6] && !q[5]) { disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); quad(strips.kerb, e.p[0] + q[2] * 0.14, e.p[1] + q[3] * 0.14, -q[3], q[2], q[4] + 0.6, 0.28); } continue; } if (e.sw) disc(strips.sidewalk, e.p, e.w / 2 + 3.2, e.rid, 12); disc(e.motor ? strips.motorway : strips.asphalt, e.p, e.w / 2, e.rid, 12); }
 
 // crossings (zebra) and other points
 const PV = new DataView(D.points); const NP = PV.getUint32(0, true);
 await tick();
-const POINTS = []; BR.own(strips, null); ST.zebras(D.zebra); ST.bikeways();
+const POINTS = []; BR.own(strips, null); ST.zebras(D.zebra);
+await tick();
+ST.bikeways();
+await tick();
 for (let i = 0; i < NP; i++) {
   const o = 4 + i * 10;
   POINTS.push({ k: M.pointKinds[PV.getUint8(o)], x: PV.getInt16(o + 1, true) * QU, y: PV.getInt16(o + 3, true) * QU, a: (PV.getUint8(o + 5) / 255) * Math.PI, w: PV.getUint8(o + 6) / 4, name: PV.getUint16(o + 8, true) });
@@ -529,11 +559,15 @@ for (const p of POINTS) {
 }
 
 await tick();
-ST.signals(POINTS.filter((p) => p.k === 'traffic_signals')); ST.busLanes(D.places.bus); ST.boulevards(D.places.boul, D.places.pave); for (const r of D.places.lots) D.areas.push({ k: 'parking', n: '', r: [r] }); ST.lots(D.areas); ST.yards(D.places);
+ST.signals(POINTS.filter((p) => p.k === 'traffic_signals'));
+await tick();
+ST.busLanes(D.places.bus);
+await tick();
+ST.boulevards(D.places.boul, D.places.pave); for (const r of D.places.lots) D.areas.push({ k: 'parking', n: '', r: [r] }); ST.lots(D.areas); ST.yards(D.places);
 
 // rails
 for (const [ri, rl] of M.rails.entries()) {
-  if (ri % 200 === 0) await tick();
+  if (ri % 80 === 0) await tick();
   BR.own(strips, 't' + ri); const pts = []; for (let i = 0; i < rl.p.length; i += 2) pts.push([rl.p[i], rl.p[i + 1]]);
   if (rl.tunnel || rl.t === 'construction') continue; // underground and unbuilt track is not drawn
   const tram = rl.t === 'light_rail' && rl.p[0] < -2000; ribbon(tram ? strips.tramBed : strips.ballast, pts, tram ? 2.7 : rl.t === 'light_rail' ? 3.4 : 3.8); // in Jaffa the rails lie flush in a paved bed
@@ -554,12 +588,13 @@ const STRIP_MAT = {
 const STRIP_SURF = { sidewalk: SURF.pavers, walk: SURF.pavers, plazaWalk: SURF.slabs, cycle: SURF.redway, asphalt: SURF.asphalt, motorway: SURF.asphalt, ballast: SURF.gravel, mark: SURF.paint, zebra: SURF.paint, kerb: SURF.kerb, kerbD: SURF.kerb, tact: SURF.kerb, tramBed: SURF.slabs, arrow: SURF.paint, yell: SURF.paint, stoneLane: SURF.pavers, blvA: SURF.asphalt, blvR: SURF.pavers };
 // Group large, opaque marking layers by neighbourhood. Keep pickable
 // ribbons in their original order where streets and pavements overlap.
-function streetTiles(mesh) {
+async function streetTiles(mesh) {
   const g = mesh.geometry, p = g.attributes.position, indices = g.index.array;
   // Below 100k triangles, keep a single draw call.
   if (indices.length < 300000 || mesh.material.transparent || g.attributes.rid) return [mesh];
   const bins = new Map(), vertex = new THREE.Vector3();
   for (let i = 0; i < indices.length; i += 3) {
+    if (i % 90000 === 0) await tick();
     const a = indices[i];
     const key = Math.floor(p.getX(a) / 1800) * 100003 + Math.floor(p.getZ(a) / 1800);
     let bin = bins.get(key);
@@ -601,7 +636,7 @@ for (const [k, S] of Object.entries(strips)) {
   const [color, y] = STRIP_MAT[k];
   const mat = surface(new Lit({ color, side: THREE.DoubleSide, transparent: k === 'tunnel', opacity: k === 'tunnel' ? 0.55 : 1 }), STRIP_SURF[k]);
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData.kind = S.rid.length === S.n ? 'road' : 'deco'; flatLayer(m, y);
-  for (const tile of streetTiles(m)) {
+  for (const tile of await streetTiles(m)) {
     world.add(tile);
     if (tile.userData.kind === 'road') roadMeshes.push(tile);
     // Even a single marking tile can cover several neighbourhoods.
@@ -610,6 +645,16 @@ for (const [k, S] of Object.entries(strips)) {
   }
 }
 setLoad('Raising buildings…', 0.55); await tick();
+Object.assign(D, await wallsReady);
+// applyFixes edits the coordinate view. The plan fingerprint must
+// still see the original building survey when the tree data arrives.
+const B = parseBuildings(D.buildings.slice(0));
+const FIX = applyFixes(D, B); // what the aerial photograph says about doubtful footprints
+await tick();
+const ENT = await readEntrances(D.entb, D.entj, B.list, M.streets); // doors, listed houses and plots: known before the walls are drawn
+const KD = prepareKinds(D, B); // what each building is really for, and the yards inside it
+const ADDR = new Uint16Array(D.addr);
+await tick();
 const workers = geometryPool(THREE, LOWQ, tick);
 const workersReady = Promise.all(workers.map(worker => worker.run('warm')));
 
@@ -985,7 +1030,7 @@ const getTile = (x, y) => { const k = tileKey(x, y); let t = tiles.get(k); if (!
 // ---- the drawn asphalt, as geometry (needed here already: a footprint lying on the carriageway is not a building)
 const ACELL = 16, agrid = new Map();
 for (const rd of R.list) {
-  if (rd.i % 8000 === 0) await tick();
+  if (rd.i % 2400 === 0) await tick();
   const c = rcls(rd); if (!DRIVE.has(c) || (rd.flags & 4)) continue; const hw = rd.w / 2, P = rd.pts;
   for (let i = 0; i < P.length - 1; i++) { const [ax, ay] = P[i], [bx, by] = P[i + 1], seg = [ax, ay, bx, by, hw];
     for (let cx = Math.floor((Math.min(ax, bx) - hw) / ACELL); cx <= Math.floor((Math.max(ax, bx) + hw) / ACELL); cx++) for (let cy = Math.floor((Math.min(ay, by) - hw) / ACELL); cy <= Math.floor((Math.max(ay, by) + hw) / ACELL); cy++) { const k = cx * 100003 + cy; let a = agrid.get(k); if (!a) agrid.set(k, (a = [])); a.push(seg); } }
@@ -1001,12 +1046,13 @@ let buildingsOnRoad = 0, shelterFootprints = 0, buildingsOffGround = 0;
 const ringHas = (r, x, y) => { let c = false; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n, ay = r[i * 2 + 1], by = r[j * 2 + 1]; if ((ay > y) !== (by > y) && x < r[i * 2] + (r[j * 2] - r[i * 2]) * (y - ay) / (by - ay)) c = !c; } return c; };
 const BLOOM = (() => { const a = D.areas.find((q) => q.k === 'stadium' && /בלומפילד/.test(q.n || '')); if (!a) return null; const r = a.r[0];
   const p = D.areas.filter((q) => q.k === 'pitch' && q.r[0].length === 8).map((q) => q.r[0]).find((q) => ringHas(r, (q[0] + q[4]) / 2, (q[1] + q[5]) / 2)); return p ? { r, pitch: p } : null; })();
+const bloomOutline = BLOOM_OUT.flat();
 const rawStops = new Map(); for (const [x, y] of M.stops) { const k = Math.floor(x / 32) * 100003 + Math.floor(y / 32); let a = rawStops.get(k); if (!a) rawStops.set(k, (a = [])); a.push([x, y]); }
 const stopWithin = (x, y, r) => { const cx = Math.floor(x / 32), cy = Math.floor(y / 32); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [px, py] of rawStops.get((cx + i) * 100003 + cy + j) || []) if (Math.hypot(px - x, py - y) < r) return true; return false; };
 const fgrid = new Map(); // every drawn footprint, low ones included: nothing on the street may stand inside one
 const BCELL = 50, bgrid = new Map();
 for (const b of B.list) {
-  if (b.i % 4000 === 0) await tick();
+  if (b.i % 650 === 0) await tick();
   const p = KD.ring(b, ptsOf(b, B.coords)); b.pts = p;
   let cx = 0, cy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const q of p) { cx += q[0]; cy += q[1]; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
@@ -1014,7 +1060,7 @@ for (const b of B.list) {
   b.hidden = D.furnInfo.hide.some(([hx, hy]) => Math.abs(hx - b.cx) < 2.5 && Math.abs(hy - b.cy) < 2.5); // the survey's solid block for a sculpture that furniture.js builds in its own form: not drawn, its ground stays taken
   if (COAST.building(b) || FIX.building(b)) { b.onRoad = true; continue; } // a parasol, a rock, a pier: not a building
   if (b.dup) { b.onRoad = true; continue; } // drawn twice: the municipal outline stays
-  if (BLOOM && (ringHas(BLOOM.r, b.cx, b.cy) || ringHas(BLOOM_OUT.flat(), b.cx, b.cy))) { // Bloomfield Stadium is surveyed as one solid block: the block is not drawn, a stadium is built in its place below
+  if (BLOOM && (ringHas(BLOOM.r, b.cx, b.cy) || ringHas(bloomOutline, b.cx, b.cy))) { // Bloomfield Stadium is surveyed as one solid block: the block is not drawn, a stadium is built in its place below
     if (x1 - x0 > 120) { BLOOM.b = b; b.pts = BLOOM_OUT.map((q) => q.slice()); x0 = y0 = Infinity; x1 = y1 = -Infinity; for (const q of b.pts) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); } b.bb = [x0, y0, x1, y1]; } else { b.onRoad = true; continue; } } // the outline of the aerial photograph keeps trees and street furniture out
   { // survey leftovers such as hoardings, awnings and site huts sometimes sit on the carriageway: nothing is built in a traffic lane
     let on = roadDepth(b.cx, b.cy) > 0.3 ? 1 : 0; for (const q of p) if (roadDepth(q[0], q[1]) > 0.3) on++;
@@ -1065,7 +1111,9 @@ const lmExtras = [], lmLog = [];
 {
   // 1. OSM building parts replace the single extrusion where they cover most of the footprint
   const byB = new Map();
+  let partIndex = 0;
   for (const P of D.parts) {
+    if (++partIndex % 500 === 0) await tick();
     const [y0, y1, r, g, bl, glass] = P, pts = []; for (let i = 7; i < P.length; i += 2) pts.push([P[i], P[i + 1]]);
     if (signedArea(pts) < 0) pts.reverse();
     let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length;
@@ -1076,6 +1124,7 @@ const lmExtras = [], lmLog = [];
   }
   let nb = 0, np = 0;
   for (const [b, parts] of byB) {
+    if (++partIndex % 40 === 0) await tick();
     const [x0, y0, x1, y1] = b.bb, step = Math.max(1.5, Math.sqrt((x1 - x0) * (y1 - y0)) / 14); let inside = 0, cov = 0;
     for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) if (inPolyPt(x, y, b.pts)) { inside++; if (parts.some((q) => q.y0 < 4 && inPolyPt(x, y, q.pts))) cov++; }
     if (!inside || cov / inside < 0.55) continue; // parts model only a corner of it: keep the surveyed block
@@ -1086,6 +1135,7 @@ const lmExtras = [], lmLog = [];
     nb++; np += parts.length;
   }
   M.counts.partBuildings = nb; M.counts.parts = np;
+  await tick();
   // 2. landmarks: the real facade of buildings people recognise (looked up by position; colours and patterns from photographs)
   const at = (lat, lon) => [(lon - M.origin[0]) * M.k[0], (lat - M.origin[1]) * M.k[1]];
   const near = (lat, lon, R, minH) => { const [x, y] = at(lat, lon); return B.list.filter((b) => b.pts && b.h >= minH && Math.hypot(b.cx - x, b.cy - y) < R).sort((a, c) => c.h - a.h); };
@@ -1108,6 +1158,7 @@ const lmExtras = [], lmLog = [];
   byId(41689, VAR.BANDS, [230, 226, 218], 'Pninat HaYam');
   byId(34829, VAR.PIERS, [52, 70, 78], 'Kirya Tower');
   // positions are the named buildings in OpenStreetMap
+  await tick();
   for (const b of near(32.0744, 34.7919, 110, 140).slice(0, 4)) dress(b, VAR.WHITEGRID, [84, 112, 140], 'Azrieli Center');
   for (const b of near(32.0721, 34.7889, 50, 150)) dress(b, VAR.GLASS, [150, 170, 188], 'Azrieli Sarona');
   for (const b of near(32.0643, 34.7696, 60, 90).slice(0, 1)) dress(b, VAR.BANDS, [224, 212, 184], 'Shalom Meir Tower', { wrap: false });
@@ -1160,10 +1211,12 @@ const lmExtras = [], lmLog = [];
   // buildings whose surveyed height is that of a tower on top of a lower body
   const lower = (b, frac, tint, name) => { b.lm = name; b.vols = [{ pts: b.pts, y0: 0, y1: Math.max(4, b.h * frac), variant: VAR.SOLID, tint, wrap: true }]; lmLog.push({ name, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: 1 }); };
   const edgePt = (b, dx, dy, k) => { let best = b.pts[0], bs = -1e9; for (const q of b.pts) { const sc = (q[0] - b.cx) * dx + (q[1] - b.cy) * dy; if (sc > bs) { bs = sc; best = q; } } return [b.cx + (best[0] - b.cx) * k, b.cy + (best[1] - b.cy) * k]; };
+  await tick();
   for (const b of near(32.1055, 34.7789, 40, 120).slice(0, 1)) { b.lm = 'Reading chimney'; b.vols = []; lmExtras.push({ kind: 'chimney', x: b.cx, y: b.cy, h: b.h }); lmLog.push({ name: b.lm, h: Math.round(b.h), x: Math.round(b.cx), y: Math.round(b.cy), vols: 0 }); }
   for (const b of B.list.filter((q) => q.i === 5397)) { b.lm = 'Mahmoudiya Mosque'; b.vols = [{ pts: b.pts, y0: 0, y1: 7.5, variant: VAR.SOLID, tint: [214, 196, 162], wrap: true }]; lmExtras.push({ kind: 'dome', x: -3595.5, y: -3609, h: 7.5, r: 4.6, color: 0xe6e0d2 }, { kind: 'dome', x: -3582.5, y: -3612, h: 7.5, r: 4.6, color: 0xe6e0d2 }, { kind: 'minaret', x: -3602.5, y: -3612, h: 30, color: 0xd9c8a4 }); lmLog.push({ name: b.lm, h: 30, x: Math.round(b.cx), y: Math.round(b.cy), vols: 1 }); }
   for (const b of B.list) if (Math.hypot(b.cx + 3511, b.cy + 3600) < 6 && b.pts && b.pts.length < 9) { b.lm = 'Jaffa Clock Tower'; b.vols = []; } // the survey's stand-ins for the tower drawn next
   lmLog.push({ name: 'Jaffa Clock Tower', h: 27, x: -3511, y: -3600, vols: 0 });
+  await tick();
   for (const b of near(32.0663, 34.7633, 30, 3).slice(0, 1)) { b.lm = 'Hassan Bek Mosque'; b.vols = [{ pts: b.pts, y0: 0, y1: 8, variant: VAR.SOLID, tint: [203, 180, 140], wrap: true }]; const [x, y] = edgePt(b, -0.7, 0.7, 0.85); lmExtras.push({ kind: 'minaret', x, y, h: 37, color: 0xc9b083 }, { kind: 'dome', x: b.cx, y: b.cy, h: 8, r: 4.4, color: 0xf0eee8 }); lmLog.push({ name: b.lm, h: 37, x: Math.round(b.cx), y: Math.round(b.cy), vols: 1 }); }
   lmExtras.push({ kind: 'fountain', x: -1819.2, y: -1056.2 }); // Dizengoff Square
   { const [x, y] = at(32.1035, 34.7771); lmExtras.push({ kind: 'lighthouse', x, y, h: 17 }); } // Reading lighthouse
@@ -1184,16 +1237,17 @@ applyCivic(B.list, lmLog, lmExtras, VAR);
 for (const i of [35212, 40624]) B.list[i].vols = []; // Holon Junction's canopies and an antenna mast: drawn by bridges.js, not as solid blocks
 const roofC = new Uint8Array(D.roofc), shopHosts = new Set([...D.shops.map((s) => s[4]), ...D.fronts.b.map((s) => s[0]), ...D.fronts.n.map((s) => s[4])]); for (const b of B.list) if (/^(super|retail|mall)$/.test(b.kind) && !shopHosts.has(b.i)) { shopHosts.add(b.i); D.fronts.b.push([b.i, b.kind === 'super' ? 'GGGGGG' : b.kind === 'mall' ? 'WWPCJWLW' : 'KWLG']); }
 shapeKirya({ B, VAR, log: lmLog, roofC }); // Landmark, Sarona, Azrieli
+await tick();
 const HUTS = prepareHuts(D.furnInfo.huts, B.list, roadGap); // kiosks, transformer rooms, guard huts: huts.js builds them
 await tick();
-dressKinds(KD, { list: B.list, tab: twTab, roofC, shops: shopHosts, roadDepth }); facadeUniforms.uTw.value = twTab.texture();
+await dressKinds(KD, { yieldBatch: tick, list: B.list, tab: twTab, roofC, shops: shopHosts, roadDepth }); facadeUniforms.uTw.value = twTab.texture();
 await tick();
 const IBN = [], WALKS = [], SERVED = [], MKT = new Set([6739, 6740, 831, 2987, 2988, 2989, 2990, 2991, 4301, 4302, 6134, 17641, 21952]); for (const [ri, r] of R.list.entries()) { const nm = r.name && M.streets[r.name - 1], w = rcls(r) === 'pedestrian'; const sv = MKT.has(ri) || nm === 'הכרמל' && w || nm === 'לוינסקי' && r.pts && r.pts[0][0] > -2400 && r.pts[0][0] < -1840; if (!r.pts || !w && !sv && nm !== 'אבן גבירול') continue; for (let i = 0; i + 1 < r.pts.length; i++) { const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 4)); for (let k = 0; k <= m; k++) { const q = [ax + (bx - ax) * k / m, ay + (by - ay) * k / m]; if (sv) SERVED.push(q); if (w) WALKS.push(q); else if (!sv) IBN.push(q); } } }
 for (const b of B.list) if (b.pts && b.pts.length > 2 && signedArea(b.pts) < 0) b.pts.reverse();
 await tick();
 let arcades = 0;
-for (let i = 0; i < B.list.length; i += 4000) {
-  arcades += planArcades(B.list.slice(i, i + 4000), b => ST.arcade(b), IBN, inFootprint);
+for (let i = 0; i < B.list.length; i += 1000) {
+  arcades += planArcades(B.list.slice(i, i + 1000), b => ST.arcade(b), IBN, inFootprint);
   await tick();
 }
 const FRONTS = await planFronts({ yieldBatch: tick, list: B.list, shops: D.shops, fronts: D.fronts, walks: WALKS, served: SERVED, inside: inFootprint, gap: roadGap });
@@ -1369,14 +1423,14 @@ const dummy = new THREE.Object3D();
 { // open ground floors: the pillars and the stair box of every house whose record says so
   const box1 = new THREE.BoxGeometry(1, 1, 1); box1.translate(0, 0.5, 0); const P = [], K = [];
   for (const b of B.list) {
-    if (b.i % 5000 === 0) await tick();
+    if (b.i % 650 === 0) await tick();
     if (!b.openG || b.onRoad) continue;
     const y = floorH(b), w = b.i % 3 ? [0.34, 0.34] : [0.62, 0.24];
     for (const [px, py, a] of pillarsOf(b)) P.push([px, py, a, w[0], y + 0.02, w[1]]);
     const k = lobbyBox(b); if (k) K.push([k.x, k.y, Math.atan2(k.ty, k.tx), k.hw * 2, y + 0.02, k.hd * 2]); }
   await tick();
   const AP = []; for (const b of B.list) if (b.arc && b.arc.y) { const q = arcadePiers(b), y = b.arc.y; for (const [px, py, a] of q.piers) AP.push([px, py, a, .58, y + .02, .58]); for (const [px, py, a, l] of q.beams) AP.push([px, py, a, l, .42, .30, y - .40]); } M.counts.arcades = arcades; M.counts.fronts = FRONTS.stat;
-  for (const [L, hex, reach] of [[AP, 0xd8d1c3, LOWQ ? 500 : 1400], [P, 0xcfc9bd, LOWQ ? 350 : 800], [K, 0xc9c2b4, 1500]]) { const m = new THREE.InstancedMesh(box1, lampGlow(grain(new Lit({ color: hex }))), L.length); L.forEach(([px, py, a, sx, sy, sz, up = 0], i) => { dummy.position.set(px, up, -py); dummy.rotation.set(0, a, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }); m.castShadow = true; chunked(m, 420, reach); }
+  for (const [L, hex, reach] of [[AP, 0xd8d1c3, LOWQ ? 500 : 1400], [P, 0xcfc9bd, LOWQ ? 350 : 800], [K, 0xc9c2b4, 1500]]) { const m = new THREE.InstancedMesh(box1, lampGlow(grain(new Lit({ color: hex }))), L.length); L.forEach(([px, py, a, sx, sy, sz, up = 0], i) => { dummy.position.set(px, up, -py); dummy.rotation.set(0, a, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }); m.castShadow = true; chunked(m, 420, reach); await tick(); }
   await tick();
   M.counts.openGround = K.length; M.counts.pillars = P.length;
 }
@@ -1425,6 +1479,26 @@ for (const sg of M.signs || []) {
     world.add(m);
   }
 }
+Object.assign(D, await detailsReady);
+await prepareTrees(tick);
+const treeSource = surveyId(D, dataRelease);
+addKindTrees(D);
+await tick();
+// ---- GTFS (MOT): routes through Tel Aviv, their shapes and stops. Open Bus line_ref == GTFS route_id.
+const TR = D.transit;
+const SHAPES = [];
+for (const flat of TR.shapes) {
+  if (SHAPES.length % 60 === 0) await tick();
+  const pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]); const cum = new Float64Array(pts.length); for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); SHAPES.push({ pts, cum, len: cum[cum.length - 1] });
+}
+const ROUTES = TR.routes; // route_id -> {s, a, t, d, de, o, sh, st, sd, dir}
+const OP_EN = { 'דן': 'Dan', 'אגד': 'Egged', 'מטרופולין': 'Metropoline', 'סופרבוס': 'Superbus', 'קווים': 'Kavim', 'אלקטרה אפיקים': 'Electra Afikim', 'אפיקים': 'Afikim', 'תנופה': 'Tnufa', 'בית שמש אקספרס': 'Beit Shemesh Express', 'נתיב אקספרס': 'Nateev Express', 'גלים': 'Galim', 'יונייטד טורס': 'United Tours', 'רכבת ישראל': 'Israel Railways', 'אקסטרה': 'Extra', 'אקסטרה ירושלים': 'Extra Jerusalem', 'דן בדרום': 'Dan South', 'דן בצפון': 'Dan North', 'דן באר שבע': 'Dan Beer Sheva', 'תבל': 'Tevel', 'אודליה מוניות בעמ': 'Odelia', 'נסיעות ותיירות': 'Nesiot VeTayarut', 'דרך אגד עוטף ירושלים': 'Derech Egged', 'מועצה אזורית גולן': 'Golan Council', 'כפיר': 'Kfir', 'בירות התיירות': 'Birot Tourism', 'גי.בי.טורס': 'GB Tours', 'מטרופולין 15': 'Metropoline' };
+function routeMeta(lineRef) {
+  const rt = ROUTES[lineRef]; if (!rt) return null;
+  const ag = TR.agencies[rt.a] || {};
+  return { line: rt.s, op: ag.he || '', opEn: ag.en || OP_EN[ag.he] || '', to: rt.d, toEn: rt.de || '', rt, rail: rt.t === 0 };
+}
+
 setLoad('Planting trees…', 0.82); await tick();
 
 // ------------------------------------------------------------------ trees by species
@@ -1549,12 +1623,6 @@ for (const t of tiles.values()) {
   for (const tr of t.trees) { const k = Math.floor(tr[0] / TCELL) * 100003 + Math.floor(tr[1] / TCELL); let a = tgrid.get(k); if (!a) tgrid.set(k, (a = [])); a.push(tr); }
 }
 setLoad('Placing street furniture…', 0.88); await tick();
-// Fetch the optional models while the street geometry is built. Handle
-// early rejections here and report them when the consumer awaits them.
-let streetModels = loadStreetModels('?v=1'), lifeModels = loadLifeModels('?v=1');
-streetModels.catch(() => {});
-lifeModels.catch(() => {});
-
 // ------------------------------------------------------------------ street furniture: bus stops, signals, lamps, POIs
 function instanced(list, geo, mat, kind, rotOf) {
   const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); m.count = list.length;
@@ -1634,7 +1702,7 @@ const inShelter = (x, y, pad) => { for (const q of placedStops) { if (Math.abs(q
 {
   const SC = 40, sgrid = new Map();
   for (const r of R.list) {
-    if (r.i % 8000 === 0) await tick();
+    if (r.i % 1800 === 0) await tick();
     const c = rcls(r); if (!DRIVE.has(c) || (r.flags & 4)) continue;
     for (let i = 0; i < r.pts.length - 1; i++) { const [ax, ay] = r.pts[i], [bx, by] = r.pts[i + 1];
       for (let cx = Math.floor(Math.min(ax, bx) / SC); cx <= Math.floor(Math.max(ax, bx) / SC); cx++) for (let cy = Math.floor(Math.min(ay, by) / SC); cy <= Math.floor(Math.max(ay, by) / SC); cy++) { const k = cx * 100003 + cy; let a = sgrid.get(k); if (!a) sgrid.set(k, (a = [])); a.push([ax, ay, bx, by, r.w]); } }
@@ -2428,9 +2496,9 @@ const kirya = await createKirya({ yieldBatch: tick, world, Lit, grain, LAYER, su
 await tick();
 const bridgeStats = await BR.build({ yieldBatch: tick, world, Lit, grain, LAYER, surface, SURF, lowq: LOWQ, inside: inFootprint, roadGap }); furnCtx.solid = (x, y) => kirya.solid(x, y) || grounds.kept(x, y); furnCtx.huts = HUTS; await tick();
 await tick();
-const furniture = createFurniture(furnCtx); // everything that stands in the street, around the viewer only
+const furniture = await createFurniture(furnCtx, tick); // everything that stands in the street, around the viewer only
 await tick();
-buildFixes({ world, Lit, lowq: LOWQ, gap: roadGap }, FIX); // sun roofs, tents and building sites
+await buildFixes({ yieldBatch: tick, world, Lit, lowq: LOWQ, gap: roadGap }, FIX); // sun roofs, tents and building sites
 await tick();
 const coast = await buildCoast({ yieldBatch: tick, D, prep: COAST, levels: LEVELS, list: B.list, treeGap: (x, y) => treeNear(x, y, 4), SH: SHORE, seaU, skyU, world, Lit, grain, LAYER, surface, flatLayer, lowq: LOWQ, roadGap, inside: inFootprint, groundKind, pathGap: (() => { const G = new Map(), C = 20; for (const r of R.list) if (WALK.has(rcls(r))) for (let i = 0; i + 1 < r.pts.length; i++) { const [a, b] = r.pts[i], [c, d] = r.pts[i + 1]; if (a > -900) continue; for (let x = Math.floor((Math.min(a, c) - 3) / C); x <= Math.floor((Math.max(a, c) + 3) / C); x++) for (let y = Math.floor((Math.min(b, d) - 3) / C); y <= Math.floor((Math.max(b, d) + 3) / C); y++) { const k = x * 100003 + y; if (!G.has(k)) G.set(k, []); G.get(k).push([a, b, c, d]); } } return (x, y) => { let m = 99; for (const [a, b, c, d] of G.get(Math.floor(x / C) * 100003 + Math.floor(y / C)) || []) { const e = c - a, f = d - b, t = Math.max(0, Math.min(1, ((x - a) * e + (y - b) * f) / (e * e + f * f || 1))); m = Math.min(m, Math.hypot(x - a - e * t, y - b - f * t)); } return m; }; })() });
 await tick();
@@ -3519,6 +3587,7 @@ const OUTH = [.3, .18, .1, .07, .06, .1, .25, .5, .7, .8, .85, .9, .95, .95, .9,
   setLoad('Preparing graphics…', 0.95);
   updateVisibility(camera.position.distanceTo(controls.target), true, true);
   updateTreeModels();
+  await tick();
   await warmGPU(renderer, scene, camera, sun, post, tick, [groundU, matU, facadeUniforms])
     .catch(e => console.warn('Graphics warm-up skipped', e));
   await tick();

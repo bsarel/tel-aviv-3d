@@ -6,9 +6,9 @@ import { lampHalo } from './night.js?v=6';
 import * as THREE from 'three';
 import { Bag, COL, rnd, bench, lounger, picnic, lamp, bin, bollard, hoop, stakes, tuft, shrub, hedge, planter, sail } from './kirya_kit.js?v=8';
 import { A as LA, TREES, CLEAR, SARONA, HOUSES } from './kirya_data.js?v=8';
-import { shapeSarona, buildSarona } from './kirya_sarona.js?v=8';
-import { shapeTowers, buildTowers, COURT, ccw, edges } from './kirya_towers.js?v=8';
-import { shapeStreet, buildStreet, laneMid } from './kirya_street.js?v=8';
+import { shapeSarona, buildSarona } from './kirya_sarona.js?v=9';
+import { shapeTowers, buildTowers, COURT, ccw, edges } from './kirya_towers.js?v=9';
+import { shapeStreet, buildStreet, laneMid } from './kirya_street.js?v=9';
 import { shapeAzrieli, buildAzrieli } from './kirya_azrieli.js?v=8';
 
 // ---- Landmark tower A in its own frame: s runs north to south along the long side, t west to east, z up
@@ -152,13 +152,13 @@ export async function createKirya(ctx) { // { world, Lit, grain, LAYER, surface,
   }
   ctx.solidAt = (x, y) => solid.some((r) => hit(r, x, y));
   await ctx.yieldBatch();
-  buildSarona({ ctx, M, flat, R, put, solid, lampsAt });
+  await buildSarona({ ctx, M, flat, R, put, solid, lampsAt });
   await ctx.yieldBatch();
   buildAzrieli({ ctx, M, flat, R, put, solid });
   await ctx.yieldBatch();
-  buildTowers({ ctx, M, flat, R, put, solid, lampsAt });
+  await buildTowers({ ctx, M, flat, R, put, solid, lampsAt });
   await ctx.yieldBatch();
-  buildStreet({ ctx, M, flat, R, put, solid, lampsAt });
+  await buildStreet({ ctx, M, flat, R, put, solid, lampsAt });
   await ctx.yieldBatch();
   // Sarona at eye level: planted beds behind low stone walls on the sides that look onto a lane, and the warm floodlights on the house walls
   let wash = null; { const S = new Bag(), L = new Bag(), q = [], u = [], lanes = SARONA.lanes, nearLane = (x, y) => Math.min(...lanes.map(([x0, y0, x1, y1]) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1))));

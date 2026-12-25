@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { matU, MAT_GLSL } from './look.js?v=3';
 import { mergeGeometries as mergeG } from 'three/addons/utils/BufferGeometryUtils.js';
-import { leafSheet, nearModels } from './trees.js?v=4';
+import { leafSheet, nearModels } from './trees.js?v=5';
 
 // every piece carries uv: leaves and fronds point into the leaf sheet, wood is marked with a negative u
 function mergeGeometries(list) { for (const g of list) if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(-1), 2)); return mergeG(list.map((g) => (g.index ? g.toNonIndexed() : g))); }
@@ -41,10 +41,10 @@ export async function createNear(ctx) {
   };
   const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
   leafDepth.onBeforeCompile = (sh) => { sh.uniforms.uTime = uTime; sh.uniforms.uLeaf = uLeaf; sh.vertexShader = 'uniform float uTime; varying vec2 vLuv;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n ${sway}`); sh.fragmentShader = 'varying vec2 vLuv; uniform sampler2D uLeaf;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n if (vLuv.x >= 0.0 && texture2D(uLeaf, vLuv).a < 0.45) discard;'); };
-  const field = (density, CAP) => nearModels(density).map((g) => { const m = new THREE.InstancedMesh(g, leafMat, CAP); m.count = 0; m.castShadow = true; m.frustumCulled = false; m.customDepthMaterial = leafDepth; m.receiveShadow = true; m.userData.kind = 'tree-near'; ctx.world.add(m); return m; });
-  const mid = field(ctx.lowq ? 0.22 : 0.3, ctx.lowq ? 160 : 900);
+  const field = async (density, CAP) => (await nearModels(density, ctx.yieldBatch)).map((g) => { const m = new THREE.InstancedMesh(g, leafMat, CAP); m.count = 0; m.castShadow = true; m.frustumCulled = false; m.customDepthMaterial = leafDepth; m.receiveShadow = true; m.userData.kind = 'tree-near'; ctx.world.add(m); return m; });
+  const mid = await field(ctx.lowq ? 0.22 : 0.3, ctx.lowq ? 160 : 900);
   await ctx.yieldBatch();
-  const full = RH ? field(1, 220) : mid, meshes = RH ? [...mid, ...full] : mid;
+  const full = RH ? await field(1, 220) : mid, meshes = RH ? [...mid, ...full] : mid;
   const postMesh = new THREE.InstancedMesh(lampPostGeometry(), new ctx.Lit({ vertexColors: true }), ctx.lowq ? 200 : 700); postMesh.count = 0; postMesh.castShadow = !ctx.lowq; postMesh.frustumCulled = false; ctx.world.add(postMesh);
   const LC = 64, lgrid = new Map(); for (const l of ctx.lamps) { const k = Math.floor(l[0] / LC) * 100003 + Math.floor(l[1] / LC); let a = lgrid.get(k); if (!a) lgrid.set(k, (a = [])); a.push(l); }
   const dummy = new THREE.Object3D(), zero = new THREE.Matrix4().makeScale(0, 0, 0), tint = new THREE.Color();

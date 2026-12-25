@@ -25,17 +25,23 @@ export function prepareGrounds(D) {
   // trees: the survey's and those seen from the air, less what would stand in a pool, under a canopy, among buses or containers
   const no = new Zones(), wild = new Zones(); for (const r of J.pool) no.add(r); for (const y of J.yard) no.add(y[2]); for (const f of J.fuel) no.add(rectOf(f[0], f[1], f[2] / 2 + 1, f[3] / 2 + 1, Math.max(0, f[4]))); for (const c of [...J.canopy, ...J.dome]) no.add(rectOf(c[0], c[1], c[3] + 1, c[4] + 1, c[2])); for (const s of J.sub) no.add(s.w); for (const r of J.clear) no.add(r); for (const b of J.block) no.add(b[0]); for (const r of J.pit) no.add(r); for (const s of J.roof) no.add(rectOf(s[0], s[1], s[3] + 0.8, s[4] + 0.8, s[2])); for (const s of J.sail) no.add(rectOf(s[0], s[1], s[2] / 2, s[3] / 2, s[4])); for (const w of J.wt) no.add(rectOf(w[0], w[1], w[2] / 2, w[2] / 2, 0)); for (const h of J.hall) no.add(rectOf(h[0], h[1], h[2] / 2, h[3] / 2, h[4]));
   for (const f of J.flat) if (f[3] !== 2 || f.length > 4) no.add(f.length > 4 ? rectOf(f[1], f[2], f[4] + (f[0] === 5 ? 48 : 0.4), f[5] + (f[0] === 5 ? 11 : 0.4), f[3]) : f[1]); for (const a of A) if (/^(wood|forest|scrub|meadow|grassland|cemetery)$/.test(a.k)) wild.add(a.r[0], a.k);
-  const read = (b) => { const v = new DataView(b instanceof ArrayBuffer ? b : b.buffer); return [v, v.getUint32(0, true)]; }, [a, na] = read(D.trees), [b, nb] = read(D.groundTrees), edit = new Map(), front = []; for (const e of new Uint32Array(D.treeFix)) edit.set(e >>> 1, e & 1); // single trees of the survey file against the aerial: 0 = nothing stands there, 1 = young, or a bush
-  for (const l of J.prom) { const p = pairs(l); for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.floor(L / 9); for (let q = 0; q < k; q++) front.push([a[0] + (b[0] - a[0]) * (q + 0.5) / k + 5, a[1] + (b[1] - a[1]) * (q + 0.5) / k]); } } // Bat Yam's sea front: a row of palms (typical)
-  const out = new Uint8Array(4 + (na + nb + front.length) * 8); let n = 0, off = 0, bare = 0, palm = 0, none = 0, young = 0; const Q = 1 / D.meta.q, green = [6, 0, 18, 19, 13, 6, 9];
-  for (const [v, m] of [[a, na], [b, nb]]) for (let i = 0; i < m; i++) { const o = 4 + i * 8, x = v.getInt16(o, true) * Q, y = v.getInt16(o + 2, true) * Q; const ed = v === a ? edit.get(i) : undefined; if (ed === 0) { none++; continue; } if (no.at(x, y)) { off++; continue; }
-    let s = v.getUint8(o + 4); const src = v.getUint8(o + 5), q = 4 + n++ * 8; for (let k = 0; k < 8; k++) out[q + k] = v.getUint8(o + k);
-    if (src === 4 && (s === 15 || s === 21)) { s = green[Math.floor(h2(Math.floor(x / 60), Math.floor(y / 60)) * 7)]; bare++; } // a kind nobody recorded is not drawn as a bare tree: most street trees here keep their leaves in December
-    else if (src === 4 && (s === 1 || s === 2) && wild.at(x, y)) { s = wild.at(x, y).tag === 'cemetery' ? 4 : [12, 5, 8, 18][Math.floor(h2(x, y) * 4)]; if (s === 4) out[q + 6] = 11; palm++; } // nor a guessed palm in a wood
-    if (ed === 1) { young++; const bush = s === 8; if (bush) s = 24; out[q + 6] = Math.min(out[q + 6], 12); out[q + 7] = Math.min(out[q + 7], bush ? 15 : 32); }
-    out[q + 4] = s; }
-  { const v = new DataView(out.buffer); for (const [x, y] of front) { const q = 4 + n++ * 8; v.setInt16(q, Math.round(x / Q), true); v.setInt16(q + 2, Math.round(y / Q), true); out[q + 4] = 1; out[q + 5] = 0; out[q + 6] = 17; out[q + 7] = 90 + Math.floor(h2(x, y) * 45); } }
-  new DataView(out.buffer).setUint32(0, n, true); D.trees = out.buffer.slice(0, 4 + n * 8); D.treeFix = D.groundTrees = null; J.log = { trees: n, dropped: off, notThere: none, young, notBare: bare, notPalm: palm };
+  // Snapshot the exclusion zones before later edits to the area list.
+  // The binary tree survey arrives while streets are being constructed.
+  return async function prepareTrees(tick) {
+    const read = (b) => { const v = new DataView(b instanceof ArrayBuffer ? b : b.buffer); return [v, v.getUint32(0, true)]; }, [a, na] = read(D.trees), [b, nb] = read(D.groundTrees), edit = new Map(), front = []; for (const e of new Uint32Array(D.treeFix)) edit.set(e >>> 1, e & 1); // single trees of the survey file against the aerial: 0 = nothing stands there, 1 = young, or a bush
+    for (const l of J.prom) { const p = pairs(l); for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.floor(L / 9); for (let q = 0; q < k; q++) front.push([a[0] + (b[0] - a[0]) * (q + 0.5) / k + 5, a[1] + (b[1] - a[1]) * (q + 0.5) / k]); } } // Bat Yam's sea front: a row of palms (typical)
+    const out = new Uint8Array(4 + (na + nb + front.length) * 8); let n = 0, off = 0, bare = 0, palm = 0, none = 0, young = 0; const Q = 1 / D.meta.q, green = [6, 0, 18, 19, 13, 6, 9];
+    for (const [v, m] of [[a, na], [b, nb]]) for (let i = 0; i < m; i++) {
+      if (i % 25000 === 0) await tick();
+      const o = 4 + i * 8, x = v.getInt16(o, true) * Q, y = v.getInt16(o + 2, true) * Q; const ed = v === a ? edit.get(i) : undefined; if (ed === 0) { none++; continue; } if (no.at(x, y)) { off++; continue; }
+      let s = v.getUint8(o + 4); const src = v.getUint8(o + 5), q = 4 + n++ * 8; for (let k = 0; k < 8; k++) out[q + k] = v.getUint8(o + k);
+      if (src === 4 && (s === 15 || s === 21)) { s = green[Math.floor(h2(Math.floor(x / 60), Math.floor(y / 60)) * 7)]; bare++; } // a kind nobody recorded is not drawn as a bare tree: most street trees here keep their leaves in December
+      else if (src === 4 && (s === 1 || s === 2) && wild.at(x, y)) { s = wild.at(x, y).tag === 'cemetery' ? 4 : [12, 5, 8, 18][Math.floor(h2(x, y) * 4)]; if (s === 4) out[q + 6] = 11; palm++; } // nor a guessed palm in a wood
+      if (ed === 1) { young++; const bush = s === 8; if (bush) s = 24; out[q + 6] = Math.min(out[q + 6], 12); out[q + 7] = Math.min(out[q + 7], bush ? 15 : 32); }
+      out[q + 4] = s; }
+    { const v = new DataView(out.buffer); for (const [x, y] of front) { const q = 4 + n++ * 8; v.setInt16(q, Math.round(x / Q), true); v.setInt16(q + 2, Math.round(y / Q), true); out[q + 4] = 1; out[q + 5] = 0; out[q + 6] = 17; out[q + 7] = 90 + Math.floor(h2(x, y) * 45); } }
+    new DataView(out.buffer).setUint32(0, n, true); D.trees = out.buffer.slice(0, 4 + n * 8); D.treeFix = D.groundTrees = null; J.log = { trees: n, dropped: off, notThere: none, young, notBare: bare, notPalm: palm };
+  };
 }
 
 // ------------------------------------------------------------------ small solids with their colours, merged into one shape
@@ -90,7 +96,11 @@ const GRAVES = [ // full and light form of each kind: civil, military, Muslim, C
 export async function createGrounds(ctx) { // { world, Lit, surface, flatLayer, lowq, J, planting, tiles, roadGap, railGap, inFootprint, water, treeNear, deck(x, y), paths, areas, furn }
   let wires, flat; const J = ctx.J, low = ctx.lowq, solid = new Zones(), courts = new Zones(), sites = new Map(), SC = 96, st = {}, count = (k, n = 1) => { st[k] = (st[k] || 0) + n; };
   const open = (x, y, g = 0.6) => ctx.roadGap(x, y) > g && !ctx.inFootprint(x, y) && ctx.railGap(x, y) > 2.4 && !ctx.water(x, y);
-  const PG = new Map(); for (const q of ctx.paths) { const h = q.w / 2 + 0.7; for (let i = 0; i + 1 < q.pts.length; i++) { const [ax, ay] = q.pts[i], [bx, by] = q.pts[i + 1], s = [ax, ay, bx - ax, by - ay, h]; for (let u = Math.floor((Math.min(ax, bx) - h) / 24); u <= Math.floor((Math.max(ax, bx) + h) / 24); u++) for (let v = Math.floor((Math.min(ay, by) - h) / 24); v <= Math.floor((Math.max(ay, by) + h) / 24); v++) { const k = u * 100003 + v, a = PG.get(k); if (a) a.push(s); else PG.set(k, [s]); } } }
+  const PG = new Map();
+  let pathCount = 0;
+  for (const q of ctx.paths) {
+    if (++pathCount % 1200 === 0) await ctx.yieldBatch();
+    const h = q.w / 2 + 0.7; for (let i = 0; i + 1 < q.pts.length; i++) { const [ax, ay] = q.pts[i], [bx, by] = q.pts[i + 1], s = [ax, ay, bx - ax, by - ay, h]; for (let u = Math.floor((Math.min(ax, bx) - h) / 24); u <= Math.floor((Math.max(ax, bx) + h) / 24); u++) for (let v = Math.floor((Math.min(ay, by) - h) / 24); v <= Math.floor((Math.max(ay, by) + h) / 24); v++) { const k = u * 100003 + v, a = PG.get(k); if (a) a.push(s); else PG.set(k, [s]); } } }
   const onPath = (x, y, e = 0) => { for (const [ax, ay, dx, dy, h] of PG.get(Math.floor(x / 24) * 100003 + Math.floor(y / 24)) || []) { const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1e-6))); if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < h + e) return true; } return false; }; // a wall or fence leaves a gap where a footway passes
   const site = (x, y, r, make, far = 1) => { const k = Math.floor(x / SC) * 100003 + Math.floor(y / SC), a = sites.get(k), s = { x, y, r, make, it: null, far }; if (a) a.push(s); else sites.set(k, [s]); };
   const o3 = new THREE.Object3D(), T = (k, x, y, yaw = 0, sx = 1, sy = 1, sz = 1, z = 0, c = null) => { o3.position.set(x, z, -y); o3.rotation.set(0, yaw, 0); o3.scale.set(sx, sy, sz); o3.updateMatrix(); return [k, x, y, o3.matrix.toArray(), c == null ? null : new THREE.Color(c)]; };

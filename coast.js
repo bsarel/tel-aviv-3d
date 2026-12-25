@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { level, buildEdges, DROP } from './level.js?v=5';
-import { OWN, buildOldJaffa } from './oldjaffa.js?v=4';
-import { buildShore } from './shore.js?v=3';
+import { OWN, buildOldJaffa } from './oldjaffa.js?v=5';
+import { buildShore } from './shore.js?v=4';
 const fr = (v) => v - Math.floor(v), rnd = (n) => fr(Math.sin(n * 127.1 + 311.7) * 43758.5453);
 const inP = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [d, e] = p[j]; if ((b > y) !== (e > y) && x < ((d - a) * (y - b)) / (e - b) + a) c = !c; } return c; };
 const pairs = (f, k = 10) => { const o = []; for (let i = 0; i < f.length; i += 2) o.push([f[i] / k, f[i + 1] / k]); return o; };
@@ -171,7 +171,9 @@ export async function buildCoast(ctx) { const tB = performance.now(); // { D, pr
   await ctx.yieldBatch();
   // ---- breakwaters: a rough body from the measured outline, and single stones over it near the viewer
   const V = new DataView(ctx.D.coastb), nR = V.getUint32(0, true), nC = V.getUint32(4, true), nP = V.getUint32(8, true); let off = 12;
-  const stones = [], sc = []; for (let i = 0; i < nR; i++, off += 7) { const x = V.getUint16(off, true) / 10 - 5800, y = V.getUint16(off + 2, true) / 4 - 7700, s = V.getUint8(off + 4) / 100, l = V.getUint8(off + 5), h = V.getUint8(off + 6) / 80; if (ctx.inside(x, y)) continue;
+  const stones = [], sc = []; for (let i = 0; i < nR; i++, off += 7) {
+    if (i % 4000 === 0) await ctx.yieldBatch();
+    const x = V.getUint16(off, true) / 10 - 5800, y = V.getUint16(off + 2, true) / 4 - 7700, s = V.getUint8(off + 4) / 100, l = V.getUint8(off + 5), h = V.getUint8(off + 6) / 80; if (ctx.inside(x, y)) continue;
     stones.push([x, y, h - s * 0.12, rnd(i) * 6.28, [s * (0.75 + rnd(i + .3) * 0.5), s * (0.5 + rnd(i + .6) * 0.35), s * (0.7 + rnd(i + .9) * 0.45)], 0, (rnd(i + .2) - .5) * 0.7, (rnd(i + .4) - .5) * 0.7]);
     const low = Math.min(1, Math.max(0, (h - 0.35) / 0.7)), k = (0.62 + 0.38 * Math.min(1, l / 150)) * (0.55 + 0.45 * low) * (0.85 + rnd(i + .7) * 0.3); sc.push(lin(0.46 * k, 0.40 * k, 0.29 * k)); }
   if (ctx.levels) { const { P, T } = ctx.levels, n = P.length; for (let i = 0; i < n; i++) { if (T[i] !== 4 || P[i][1] > 7000 || P[i][1] < -7000) continue; const [a, b] = P[i], [c, d] = P[(i + 1) % n], L = Math.hypot(c - a, d - b); if (L < 0.3 || L > 9) continue; for (let k = 0; k < L * (lowq ? 0.7 : 1.5); k++) { const r = (q) => rnd(i * 7.13 + k * 3.31 + q), t = r(.1), u = 0.5 + r(.2) * 4.6, x = a + (c - a) * t - (d - b) / L * u, y = b + (d - b) * t + (c - a) / L * u, s = 0.45 + r(.3) ** 2 * 0.75, m = 0.75 + r(.7) * 0.4; if (ctx.inside(x, y)) continue; stones.push([x, y, s * 0.12, r(.4) * 6.28, [s * (0.8 + r(.5) * .5), s * (0.55 + r(.6) * .3), s * (0.75 + r(.8) * .4)], 0, (r(.9) - .5) * .7, (r(.95) - .5) * .7]); sc.push(lin(0.46 * m, 0.40 * m, 0.29 * m)); } } }
@@ -179,6 +181,7 @@ export async function buildCoast(ctx) { const tB = performance.now(); // { D, pr
     if (ctx.levels) { const { P, T } = ctx.levels, n = P.length; let q = 0; for (let i = 0; i < n; i++) { if (T[i] !== 4 || P[i][1] > -4150 || P[i][1] < -5150) continue; const [a, b] = P[i], [c, d] = P[(i + 1) % n], L = Math.hypot(c - a, d - b); if (L < 0.3 || L > 9) continue; for (let u = 0.7; u < 16; u += 1.35) for (let t = 0; t < L; t += 1.5) { const k = ++q, x = a + (c - a) * (t + rnd(k)) / L - (d - b) / L * (u + rnd(k + .3) * .7), y = b + (d - b) * (t + rnd(k)) / L + (c - a) / L * (u + rnd(k + .3) * .7); if (ctx.groundKind(x, y) === 'water' && ctx.groundKind(x + (d - b) / L * 3, y - (c - a) / L * 3) === 'water') continue; add(x, y, 0.75 + rnd(k + .6) ** 2 * 0.75, 0.15, k); } } }
     const A = [[-2721, -1105], [-2700, -1110], [-2676, -1118]], Z = [[-2721, -1111.5], [-2708, -1118.5], [-2690, -1125]]; let q = 9000; for (const l of [A, Z, [[-2721, -1105], [-2724, -1108], [-2721, -1111.5]]]) for (const [x, y] of line(l, 0.8)) for (let k = 0; k < 3; k++) { q++; add(x + (rnd(q) - .5) * 2.6, y + (rnd(q + .5) - .5) * 2.6, 0.45 + rnd(q + .2) * 0.55, 0.2 + rnd(q + .9) * 0.35, q); }
     const g = new THREE.BoxGeometry(2, 2, 2, 2, 2, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), e = Math.abs(x) + Math.abs(y) + Math.abs(z), m = (e > 2.5 ? 0.70 : e > 1.5 ? 0.86 : 0.98) * (0.9 + 0.2 * rnd(Math.round(x) * 3 + Math.round(y) * 11 + Math.round(z) * 37)); p.setXYZ(i, x * m, y * m, z * m); } g.computeVertexNormals(); g.name = 'blocks'; many(g, grain(new Lit({ color: 0xffffff, flatShading: true }), LAYER.concrete, 1.9, 0.8), B, lowq ? 140 : 420, bc, true, 90); }
+  await ctx.yieldBatch();
   { const g = new THREE.IcosahedronGeometry(1, lowq ? 0 : 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)), k = (0.50 + 0.42 / m + 0.10 * Math.sin(x * 9.1 + y * 5.3 + z * 7.7) + 0.07 * Math.sin(x * 21.0 - z * 17.0 + y * 13.0)) * 0.86; p.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals(); g.name = 'stones';
     many(g, grain(new Lit({ color: 0xffffff, flatShading: true }), LAYER.concrete, 1.9, 0.9), stones, lowq ? 140 : 340, sc, true, 90); }
   await ctx.yieldBatch();
@@ -237,13 +240,16 @@ export async function buildCoast(ctx) { const tB = performance.now(); // { D, pr
   const normals = (p) => p.map((q, i) => { const a = p[Math.max(0, i - 2)], b = p[Math.min(p.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / L, (b[0] - a[0]) / L]; }); // the lines run south, so the land is on the left
   const edges = C.edge.map((e) => line(smooth(dedupe(e)), 2)), stepped = (y) => (y > -742 && y < -604) || (y > -1058 && y < -826) || (y > -1292 && y < -1136), pav = [], curb = [];
   const strip = (list, p, N, a, b, ha, hb, i0, i1) => { for (let i = i0; i < i1; i++) { const q = (k, d, h) => [p[k][0] + N[k][0] * d, h, -(p[k][1] + N[k][1] * d)]; const A = q(i, a, ha), B = q(i, b, hb), D2 = q(i + 1, b, hb), E = q(i + 1, a, ha); list.push(A, D2, B, A, E, D2); } };
-  for (const p of edges) { const N = normals(p), n = p.length - 1; const W = p.map((q, i) => { let w = 4; while (w < 24 && ctx.roadGap(q[0] + N[i][0] * w, q[1] + N[i][1] * w) > 0.2 && !ctx.inside(q[0] + N[i][0] * (w + 1), q[1] + N[i][1] * (w + 1))) w += 1; return w + 1.2; });
+  for (const p of edges) {
+    await ctx.yieldBatch();
+    const N = normals(p), n = p.length - 1; const W = p.map((q, i) => { let w = 4; while (w < 24 && ctx.roadGap(q[0] + N[i][0] * w, q[1] + N[i][1] * w) > 0.2 && !ctx.inside(q[0] + N[i][0] * (w + 1), q[1] + N[i][1] * (w + 1))) w += 1; return w + 1.2; });
     for (let i = 0; i < n; i++) { const q = (k, d) => [p[k][0] + N[k][0] * d, p[k][1] + N[k][1] * d]; pav.push([q(i, 0), q(i + 1, 0), q(i + 1, W[i + 1]), q(i, W[i])]); }
     for (let i = 0; i < n; i++) { const y = p[i][1], q = (k, d) => [p[k][0] + N[k][0] * d, p[k][1] + N[k][1] * d], st = stepped(y), w = st ? 5.0 : 0; curb.push([q(i, w), q(i + 1, w), q(i + 1, w + 1.6), q(i, w + 1.6)]);
     } }
   flat(pav, 0.1015, surface(new Lit({ color: 0x7f8587, side: THREE.DoubleSide }), 2), true); flat(curb, 0.103, surface(new Lit({ color: 0xcfcbc0, side: THREE.DoubleSide }), 9), true);
   { const ring = (cx, cy, r, w) => { const P = []; for (let k = 0; k < 40; k++) { const a = k / 40 * 6.2832, b = (k + 1) / 40 * 6.2832; P.push([[cx + Math.cos(a) * r, cy + Math.sin(a) * r], [cx + Math.cos(b) * r, cy + Math.sin(b) * r], [cx + Math.cos(b) * (r - w), cy + Math.sin(b) * (r - w)], [cx + Math.cos(a) * (r - w), cy + Math.sin(a) * (r - w)]]); } return P; };
     flat(C.circle.flatMap(([x, y, r]) => ring(x, y, r, Math.min(1.3, r * 0.42))), 0.102, surface(new Lit({ color: 0x62676a, side: THREE.DoubleSide }), 2), true); }
+  await ctx.yieldBatch();
   const E2 = ctx.levels ? buildEdges({ E: ctx.levels, world, Lit, grain, LAYER, lowq, gate: (x, y) => ctx.pathGap(x, y) < 1.2 }) : null; counts.edge = E2 && E2.metres;
   await ctx.yieldBatch();
   // square sun roofs: a flat grid of slats held by four steel posts that stand towards the street

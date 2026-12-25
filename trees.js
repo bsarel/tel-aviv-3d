@@ -195,7 +195,14 @@ function near1(id, density) {
     default: shade(B, k, { bark: 0x786655, tr: 0.17, leaf: 0x67904a, cell: 0, n: 34, size: 0.95, seed: 1.3, form: 'ball', lobes: 9, lr: 0.44, ls: 0.84, fork: 1.9, dark: 0.26 }); return B.done(k.R, k.H);
   }
 }
-export function nearModels(density) { return KIND.map((_, i) => near1(i, density)); }
+export async function nearModels(density, yieldBatch) {
+  const models = [];
+  for (let i = 0; i < KIND.length; ++i) {
+    if (i % 4 === 0) await yieldBatch();
+    models.push(near1(i, density));
+  }
+  return models;
+}
 
 // ------------------------------------------------------------------ hedges, small shrubs, flower beds and grass around the viewer
 // D: { hedges: [x, y, angle, length, height], beds: [x, y, r, tone] } in metres. Grass grows inside mapped green areas, off the paths

@@ -123,7 +123,7 @@ function drawSign(g, k, W) { // Israeli traffic signs, simplified
   else if (k === 'dog') { g.fillStyle = '#2f6b3c'; rrect(g, 4, 4, W - 8, W - 8, 10); g.fill(); g.fillStyle = '#fff'; g.fillRect(W * .25, W * .42, W * .42, W * .17); g.fillRect(W * .27, W * .5, W * .06, W * .27); g.fillRect(W * .58, W * .5, W * .06, W * .27); g.fillRect(W * .62, W * .28, W * .15, W * .16); g.fillRect(W * .74, W * .34, W * .09, W * .08); g.fillRect(W * .19, W * .3, W * .05, W * .17); }
 }
 
-export function createFurniture(ctx) { // world, Lit, lowq, data, info, lamps, agrid, ACELL, fgrid, BCELL, roads, street(r), streets, streetsEn, signals, stops, crossings, areas, onGreen, inFootprint, roadGap, groundKind, railGap, treeNear, inShelter
+export async function createFurniture(ctx, yieldBatch) { // world, Lit, lowq, data, info, lamps, agrid, ACELL, fgrid, BCELL, roads, street(r), streets, streetsEn, signals, stops, crossings, areas, onGreen, inFootprint, roadGap, groundKind, railGap, treeNear, inShelter
   const T0 = performance.now(), low = ctx.lowq, C = 48, cells = new Map(), key = (i, j) => i * 100003 + j, bucket = (L, x, y, v) => { const k = key(Math.floor(x / C), Math.floor(y / C)); let a = L.get(k); if (!a) L.set(k, (a = [])); a.push(v); };
   const gLamp = new Map(), gItem = new Map(), gPlay = new Map(), gJunc = new Map(), gCross = new Map(), gStop = new Map(), gWire = new Map(), gBox = new Map(), gSeat = new Map(), F = ctx.data, st = { kept: {}, moved: {}, dropped: {}, typical: {} }, add1 = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
   ctx.lamps.list.forEach((l) => bucket(gLamp, l[0], l[1], l));
@@ -132,12 +132,15 @@ export function createFurniture(ctx) { // world, Lit, lowq, data, info, lamps, a
   for (let i = 0; i < F.play.n; i++) bucket(gPlay, F.play.xy[i * 2] / 5, F.play.xy[i * 2 + 1] / 5, i);
   for (let i = 0; i < F.wires.length; i += 2) { const a = ctx.lamps.list[ctx.lamps.at[F.wires[i]]], b = ctx.lamps.list[ctx.lamps.at[F.wires[i + 1]]]; if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 52) bucket(gWire, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, [a, b]); }
   ctx.crossings.forEach((p) => p.w >= 5 && bucket(gCross, p.x, p.y, p)); ctx.stops.forEach((s) => bucket(gStop, s.x, s.y, s));
+  await yieldBatch();
   // ---- junctions of named streets, from the drawn road lines
-  const J = []; { const V = new Map(); for (const r of ctx.roads) { if (!r.name || !ctx.street(r) || (r.flags & 4) || !r.pts) continue; for (let i = 0; i < r.pts.length; i++) { const p = r.pts[i], k = (Math.round(p[0] * 4) + 40000) * 100000 + Math.round(p[1] * 4) + 40000; let a = V.get(k); if (!a) V.set(k, (a = [])); a.push(r, i); } }
-    const seen = new Map(); for (const a of V.values()) { if (a.length < 4) continue; const names = new Set(); for (let i = 0; i < a.length; i += 2) names.add(a[i].name); const arms = []; let p = null;
+  const J = []; { const V = new Map(); for (const r of ctx.roads) { if (r.i % 3000 === 0) await yieldBatch(); if (!r.name || !ctx.street(r) || (r.flags & 4) || !r.pts) continue; for (let i = 0; i < r.pts.length; i++) { const p = r.pts[i], k = (Math.round(p[0] * 4) + 40000) * 100000 + Math.round(p[1] * 4) + 40000; let a = V.get(k); if (!a) V.set(k, (a = [])); a.push(r, i); } }
+    let junctions = 0;
+    const seen = new Map(); for (const a of V.values()) { if (++junctions % 5000 === 0) await yieldBatch(); if (a.length < 4) continue; const names = new Set(); for (let i = 0; i < a.length; i += 2) names.add(a[i].name); const arms = []; let p = null;
       for (let i = 0; i < a.length; i += 2) { const r = a[i], n = a[i + 1]; p = r.pts[n]; for (const s of [-1, 1]) { let q = r.pts[n + s]; if (!q) continue; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 6 && r.pts[n + 2 * s]) q = r.pts[n + 2 * s]; const L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < .5) continue; arms.push({ a: Math.atan2(q[1] - p[1], q[0] - p[0]), name: r.name, hw: r.w / 2, exit: !!(r.flags & 1) && s < 0, one: !!(r.flags & 1), L }); } }
       if (arms.length < 3) continue; arms.sort((u, v) => u.a - v.a); const L = [...names], names2 = new Set(); for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) { const id = Math.min(L[a], L[b]) + '_' + Math.max(L[a], L[b]), S = seen.get(id) || []; if (S.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 90)) continue; S.push(p); seen.set(id, S); names2.add(id); } // a crossing of two streets is many points on the map (each carriageway its own): one of them carries the sign
       const j = { x: p[0], y: p[1], arms, named: names2.size ? names2 : null, main: Math.max(...arms.map((q) => q.hw)) }; J.push(j); bucket(gJunc, j.x, j.y, j); } }
+  await yieldBatch();
   // ---- utility boxes: one for about every 110 m of street, at the back of the pavement
   for (const r of ctx.roads) { if (!ctx.street(r) || (r.flags & 4) || !r.pts || r.w > 11) continue; let s = 40 + h1(r.i) * 60; for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); while (s < L) { const sd = h1(r.i, s) < .5 ? 1 : -1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, x = a[0] + ux * s - uy * sd * (r.w / 2 + 2.75), y = a[1] + uy * s + ux * sd * (r.w / 2 + 2.75); bucket(gBox, x, y, [x, y, uy * sd, -ux * sd, h1(x, y)]); s += 80 + 70 * h1(x, y); } s -= L; } }
 
