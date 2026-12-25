@@ -229,9 +229,17 @@ function requestDraw() {
 export const PLACE_HE = { Rothschild: 'שדרות רוטשילד', Azrieli: 'עזריאלי', 'Old Jaffa': 'יפו העתיקה', Florentin: 'פלורנטין', 'Dizengoff Sq.': 'כיכר דיזנגוף', 'Old Port': 'נמל תל אביב', 'Yarkon Park': 'פארק הירקון', 'Ramat Aviv': 'רמת אביב', 'Savidor station': 'תחנת סבידור' };
 export const initialLanguage = (() => { if (params.get('l') === 'he' || params.get('l') === 'en') return params.get('l'); try { const v = localStorage.getItem('tlv3d-lang'); if (v === 'he' || v === 'en') return v; } catch {} return (navigator.language || '').toLowerCase().startsWith('he') ? 'he' : 'en'; })();
 const hebrew = initialLanguage === 'he';
+// The detailed materials sample this same aerial. Retain its GPU allocation
+// across handoff, including when the image finishes after the preview.
+export const groundU = { uGMap: { value: null }, uGOn: { value: 0 } };
+const terrain = new THREE.TextureLoader().load(LOWQ ? 'ground_s.webp?v=2' : 'ground.webp?v=2', t => {
+  groundU.uGMap.value = t;
+  groundU.uGOn.value = 1;
+  requestDraw();
+});
+terrain.colorSpace = THREE.SRGBColorSpace;
+terrain.anisotropy = 4;
 async function start() {
-  const terrain = new THREE.TextureLoader().load(LOWQ ? 'ground_s.webp?v=2' : 'ground.webp?v=2', requestDraw);
-  terrain.colorSpace = THREE.SRGBColorSpace;
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(12288, 13824),
     new THREE.MeshBasicMaterial({ map: terrain, color: night ? 0x566077 : 0xffffff, toneMapped: false }));
   ground.rotation.x = -Math.PI / 2;
@@ -279,7 +287,7 @@ export async function tick() {
 
 function dispose(obj) {
   obj.geometry?.dispose();
-  obj.material?.map?.dispose();
+  if (obj.material?.map !== terrain) obj.material?.map?.dispose();
   if (obj.isInstancedMesh) obj.dispose();
   if (obj.material && obj.material !== material && obj.material !== treeMat) obj.material.dispose();
 }

@@ -14,6 +14,9 @@ for (const key of ['config', 'browser', 'gpu', 'inventory']) {
 const metrics = (x, y, keys) => Object.fromEntries(keys.map(k => [k, [x[k], y[k]].join(' → ')]));
 for (const run of [before, after]) run.startup.navigableMs ??= run.startup.firstMs;
 console.table([metrics(before.startup, after.startup, ['navigableMs', 'dataMs', 'initMs', 'firstMs', 'calls', 'triangles'])]);
+if (before.startup.programLinks != null && after.startup.programLinks != null) {
+  console.table([metrics(before.startup, after.startup, ['drawMs', 'programLinks', 'bufferBytes', 'textureUploads'])]);
+}
 const rows = [];
 for (const { name } of before.config.scenes) {
   const x = before.results[name], y = after.results[name];

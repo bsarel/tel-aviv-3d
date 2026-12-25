@@ -54,6 +54,10 @@ export function renderReport(a, b, before, after, rows) {
     <section><h2>Startup</h2>${metrics(startup(before), startup(after), {
       navigableMs: 'Map ready¹ (ms)', initMs: 'Full scene ready (ms)', firstMs: 'Full frame submitted (ms)',
       calls: 'First frame draw calls', triangles: 'First frame triangles',
+      ...(before.startup.programLinks != null && after.startup.programLinks != null ? {
+        drawMs: 'First draw submission (ms)', programLinks: 'Program links',
+        bufferBytes: 'Buffer data (bytes)', textureUploads: '2D texture subimage calls',
+      } : {}),
     })}<p>¹ The preview gets a paint opportunity. Older builds use full frame submission as a proxy.
       The separate interaction test checks rendered pan and zoom.</p></section>${sections}</html>`;
 }

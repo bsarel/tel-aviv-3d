@@ -50,8 +50,23 @@ function instrument(source) {
     window.simTime = 0;
     lastT = 0;
     requestAnimationFrame(() => {
+      // Count WebGL work left on the handoff frame. Remove the wrappers
+      // before measuring sustained frame rates.
+      const gl = renderer.getContext(), originals = {};
+      const counts = { bufferBytes: 0, programLinks: 0, textureUploads: 0 };
+      for (const key of ['bufferData', 'linkProgram', 'texSubImage2D']) {
+        originals[key] = gl[key];
+        gl[key] = function(...args) {
+          if (key === 'bufferData') counts.bufferBytes += args[1]?.byteLength || 0;
+          if (key === 'linkProgram') counts.programLinks++;
+          if (key === 'texSubImage2D') counts.textureUploads++;
+          return originals[key].apply(this, args);
+        };
+      }
       const t = performance.now();
       window.benchDraw(frameLoop, renderer);
+      Object.assign(gl, originals);
+      Object.assign(window.startup, counts);
       window.startup.navigableMs = performance.getEntriesByName('map-navigable')[0]?.startTime ?? performance.now();
       Object.assign(window.startup, { firstMs: performance.now(), drawMs: performance.now() - t,
         triangles: renderer.info.render.triangles, calls: renderer.info.render.calls });
@@ -78,6 +93,7 @@ try {
   page.on('pageerror', e => recordError(e.message));
   page.on('console', msg => {
     if (!values.fallback && msg.text().startsWith('Geometry worker unavailable')) recordError(msg.text());
+    if (msg.text().startsWith('Graphics warm-up skipped')) recordError(msg.text());
     if (msg.text().startsWith('Stage')) console.log(msg.text());
     if (msg.text().startsWith('street life') || (msg.type() === 'error' && !msg.text().includes('net::ERR_FAILED'))) recordError(msg.text());
   });

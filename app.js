@@ -1,7 +1,9 @@
+import { warmGPU } from './gpu-warmup.mjs?v=1';
+import { treeVisibility } from './tree-visibility.mjs?v=1';
 import * as THREE from 'three';
 import { signedArea, packFootprints } from './geometry.mjs?v=1';
 import { geometryPool } from './geometry-pool.js?v=1';
-import { renderer, camera, controls, LOWQ, PR_MAX, previewReady, finishPreview, tick, initialLanguage, PLACE_HE } from './preview.js?v=2';
+import { renderer, camera, controls, LOWQ, PR_MAX, previewReady, finishPreview, groundU, tick, initialLanguage, PLACE_HE } from './preview.js?v=3';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNear } from './near.js?v=12';
 import { KIND, CANOPY, CROWN_R, SPECIES_LABEL, farShapes, createPlanting } from './trees.js?v=4';
@@ -24,7 +26,7 @@ import { addLamps } from './shore.js?v=3';
 import { level, rideLevel, setLevel, twoLevels, onRamps, lineLevel } from './level.js?v=5'; // the beach lies lower than the town
 import { standingCoaches } from './trains-kit.js?v=2';
 import { createTrains } from './trains.js?v=4'; // the trains of the live feed, on their tracks
-import { createBridges } from './bridges.js?v=6'; // the Ayalon in its channel, viaducts, ramps, footbridges
+import { createBridges } from './bridges.js?v=7'; // the Ayalon in its channel, viaducts, ramps, footbridges
 let BR = null;
 import { readEntrances, isOpenGround, floorH, pillarsOf, lobbyBox, lampGlow, createEntrances } from './entrances.js?v=10';
 import { SKIN_PARS, SKIN_READ, SKIN_MAIN, skinTable, applyTowers, createTowers } from './towers.js?v=3';
@@ -346,8 +348,6 @@ const DRIVE = new Set([...STREET, 'motorway', 'motorway_link', 'trunk_link', 'se
 const SURF = { asphalt: 1, pavers: 2, yard: 3, grass: 4, sand: 5, redway: 6, slabs: 7, paint: 8, kerb: 9, gravel: 10 };
 const SURF_TEX = { 1: [LAYER.asphalt, 4.4, 1], 2: [LAYER.pavers, 1.5, 0], 3: [LAYER.yard, 3.1, 1], 4: [LAYER.grass, 2.4, 1], 5: [LAYER.sand, 3.2, 1], 6: [LAYER.asphalt, 2.2, 1], 7: [LAYER.slabs, 2.1, 0], 8: [LAYER.asphalt, 3.4, 1], 9: [LAYER.concrete, 2.0, 1], 10: [LAYER.gravel, 2.2, 1] }; // material, metres per repeat, free of pattern
 // the colour of the real ground (4 m per pixel, municipal aerial of 2022): yards, lawns, squares and sand take their tone from it
-const groundU = { uGMap: { value: null }, uGOn: { value: 0 } };
-new THREE.TextureLoader().load(LOWQ ? 'ground_s.webp?v=2' : 'ground.webp?v=2', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; groundU.uGMap.value = t; groundU.uGOn.value = 1; });
 const SURF_REAL = { 3: 0.9, 4: 0.62, 5: 0.35, 7: 0.55, 10: 0.5 };
 function surface(mat, kind) {
   mat.lampOff = 'ground'; if (!kind) return mat; // the ground has its own pools of light; from the light map it takes only what falls out of the shops
@@ -3254,6 +3254,34 @@ async function setPhoto(on) {
   if (!on) { PH.tiles.group.visible = false; facadeUniforms.uPhMix.value = 0; for (const o of world.children) if (photoHides(o)) o.visible = true; }
 }
 $('b-photo').addEventListener('click', () => setPhoto(!PH.on));
+function updateVisibility(camDist, updateTrees, updateChunks) {
+  const span = Math.min(2200, Math.max(cockpitOn ? 190 : 140, camDist * 1.1)); // close up, the shadow map covers less ground and draws crisper edges
+  sun.position.copy(controls.target).addScaledVector(SUN_DIR, 3000); sun.target.position.copy(controls.target);
+  const sc = sun.shadow.camera; if (sc.right !== span) { sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
+  if (updateChunks) for (const m of chunks) { const b = m.boundingSphere; m.visible = !m.userData.off && camera.position.distanceTo(b.center) - b.radius < m.userData.reach; }
+  if (updateTrees) {
+    const reach = Math.max(1100, camDist * 1.3);
+    for (const t of tiles.values()) {
+      const d = Math.hypot(t.cx - controls.target.x, t.cy + controls.target.z);
+      for (const m of t.treeMeshes) m.visible = showTrees && camDist < 5000 && d < reach && (showGen || !m.userData.gen);
+    }
+  }
+}
+function updateTreeModels() {
+  for (const t of tiles.values()) {
+    if (!t.treeMeshes.length) continue;
+    const s = t.treeMeshes[0].boundingSphere.center;
+    const d = Math.hypot(s.x - camera.position.x, camera.position.z - s.z, camera.position.y);
+    const k = LOWQ ? (d < 500 ? 1 : d < 1000 ? 0.5 : 0.22)
+      : d < 700 ? 1 : d < 900 ? 0.99 : d < 1500 ? 0.6 : d < 2600 ? 0.34 : 0.2;
+    if (t.treeK === k) continue;
+    t.treeK = k;
+    for (const m of t.treeMeshes) {
+      m.count = Math.ceil(m.userData.list.length * k);
+      m.geometry = (k === 1 && !LOWQ && d < 700 ? FAR : FAR_ROUGH)[m.userData.shape];
+    }
+  }
+}
 let fpsAcc = 0, fpsN = 0;
 const frameLoop = (now) => {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; frame++;
@@ -3265,24 +3293,14 @@ const frameLoop = (now) => {
   // Start with the same culling and tree detail as a settled view.
   const updateTrees = frame === 1 || frame % 10 === 0;
   const camDist = camera.position.distanceTo(controls.target);
-  const span = Math.min(2200, Math.max(cockpitOn ? 190 : 140, camDist * 1.1)); // close up, the shadow map covers less ground and draws crisper edges
-  sun.position.copy(controls.target).addScaledVector(SUN_DIR, 3000); sun.target.position.copy(controls.target);
-  const sc = sun.shadow.camera; if (sc.right !== span) { sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.near = 100; sc.far = 6000; sc.updateProjectionMatrix(); }
-  if (frame === 1 || frame % 5 === 0) for (const m of chunks) { const b = m.boundingSphere; m.visible = !m.userData.off && camera.position.distanceTo(b.center) - b.radius < m.userData.reach; }
+  updateVisibility(camDist, updateTrees, frame === 1 || frame % 5 === 0);
   if (frame % 15 === 0) updateToast();
-  if (updateTrees) {
-    const reach = Math.max(1100, camDist * 1.3);
-    for (const t of tiles.values()) {
-      const d = Math.hypot(t.cx - controls.target.x, t.cy + controls.target.z);
-      for (const m of t.treeMeshes) m.visible = showTrees && camDist < 5000 && d < reach && (showGen || !m.userData.gen);
-    }
-  }
   skyDome.position.copy(camera.position);
   if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; if (frame % 180 === 0) near.reset(); near.tick(f.x, -f.z, showTrees && camDist < 420, now / 1000); planting.tick(f.x, -f.z, showTrees && camDist < 300 && !PH.on, camDist < 90); if (frame % 180 === 0) facades.reset(); facades.tick(f.x, -f.z, camDist < 380 && !PH.on); if (frame % 180 === 0) entrances.reset(); entrances.tick(f.x, -f.z, camDist < 330 && !PH.on); entrances.night(nightF); gates.tick(f.x, -f.z, camDist < 420 && !PH.on); gates.night(nightF); towers.tick(f.x, -f.z, camDist < 1100); kinds.tick(f.x, -f.z, camDist < 330 && !PH.on); kindsNear.tick(f.x, -f.z, camDist < 330); }
   // frames running slow: draw at a lower resolution; room to spare: raise it again
   fpsAcc += dt; if (++fpsN >= 40) { const avg = fpsAcc / fpsN; fpsAcc = fpsN = 0;
     if (!document.hidden) { const want = avg > 0.024 ? Math.max(LOWQ ? 0.8 : 1, prNow - 0.15) : avg < 0.0175 ? Math.min(PR_MAX, prNow + 0.1) : prNow; if (want !== prNow) { prNow = want; renderer.setPixelRatio(prNow); } } }
-  if (updateTrees) { const cx = camera.position.x, cy = -camera.position.z, ch = camera.position.y; for (const t of tiles.values()) { const T0 = t.treeMeshes[0]; if (!T0) continue; const s = T0.boundingSphere.center, d = Math.hypot(s.x - cx, -s.z - cy, ch), k = LOWQ ? (d < 500 ? 1 : d < 1000 ? 0.5 : 0.22) : d < 700 ? 1 : d < 900 ? 0.99 : d < 1500 ? 0.6 : d < 2600 ? 0.34 : 0.2; if (t.treeK === k) continue; t.treeK = k; for (const m of t.treeMeshes) { m.count = Math.ceil(m.userData.list.length * k); m.geometry = (k === 1 && !LOWQ && d < 700 ? FAR : FAR_ROUGH)[m.userData.shape]; } } }
+  if (updateTrees) updateTreeModels();
   if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; shops.tick(f.x, -f.z, camDist < 420 && !PH.on); shops.night(nightF); furniture.tick(f.x, -f.z, camDist < 420 && !PH.on); furniture.night(nightF); } waters.tick(now / 1000); if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; grounds.tick(f.x, -f.z, camDist, !PH.on); grounds.night(nightF); }
   if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; kirya.tick(f.x, -f.z, camera.position.y, !PH.on); kirya.night(nightF); civic.night(nightF); } if (frame % 6 === 0) { const f = cockpitOn ? camera.position : controls.target; coast.tick(f.x, -f.z, camDist, !PH.on); coast.night(nightF); }
   if (frame % 12 === 0) { const f = cockpitOn ? camera.position : controls.target; ST.tick(f.x, -f.z, camDist); if (frame % 240 === 0) S3.reset(); S3.tick(f.x, -f.z, camDist < 260 && !PH.on, camera.position); }
@@ -3304,7 +3322,13 @@ await tick();
 const marketNight = createMarketNight({ world, Lit, roads: R.list, cls: rcls, name: (r) => M.streets[r.name - 1], inside: inFootprint, time: () => S3.open() });
 const lampLight = createLight({ lamps: lampPos, size: LAMPS.size, gain: LAMPS.gain, shops: shops.placed, open: openAt, extra: marketNight.lights });
 const post = LOWQ ? null : createPost(renderer, scene, camera);
-function drawScene() { skyU.uCT.value = (performance.now() / 1000) % 9000; if (post) post.render(); else renderer.render(scene, camera); }
+const drawTrees = treeVisibility(world, camera, sun);
+function renderCity() { if (post) post.render(); else renderer.render(scene, camera); }
+function drawScene() {
+  skyU.uCT.value = (performance.now() / 1000) % 9000;
+  if (camera.position.distanceTo(controls.target) < 420) drawTrees(renderCity);
+  else renderCity();
+}
 // ---- cars and people: loaded after the city stands. A car is parked only on streets no bus route uses, and never where a bus is now
 let street = null, life = null; let hourSet = null; const hourNow = () => (hourSet != null ? hourSet : todKey === 'day' ? 13 : todKey === 'dusk' ? 18.5 : todKey === 'night' ? 21.5 : (new Date().getUTCHours() + new Date().getUTCMinutes() / 60 + 2.5) % 24);
 const shopCells = new Map(); for (const s of shops.placed) { const k = Math.floor(s.x / 60) * 100003 + Math.floor(s.y / 60); shopCells.set(k, (shopCells.get(k) || 0) + 1); } const sandCells = new Set(); for (const a of D.areas) if (a.k === 'beach') { const r = a.r[0]; for (let i = 0; i < r.length; i += 2) sandCells.add(Math.floor(r[i] / 60) * 100003 + Math.floor(r[i + 1] / 60)); }
@@ -3320,6 +3344,18 @@ const OUTH = [.3, .18, .1, .07, .06, .1, .25, .5, .7, .8, .85, .9, .95, .95, .9,
   }
   for (const s of shownStops) { const k = Math.floor(s.x / 30) * 100003 + Math.floor(s.y / 30); let a = stopCells.get(k); if (!a) stopCells.set(k, (a = [])); a.push(s); }
   const cell = (S, x, y, c) => { const i = Math.floor(x / c), j = Math.floor(y / c); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) if (S.has((i + p) * 100003 + j + q)) return true; return false; };
+  await tick();
+  // Finish geometry before staging it. Lowering stations after upload would
+  // require sending the affected position buffers a second time.
+  if (BLOOM && BLOOM.build) BLOOM.build();
+  await tick();
+  await BR.sink(world, tick);
+  await tick();
+  setLoad('Preparing graphics…', 0.95);
+  updateVisibility(camera.position.distanceTo(controls.target), true, true);
+  updateTreeModels();
+  await warmGPU(renderer, scene, camera, sun, post, tick, [groundU, matU, facadeUniforms])
+    .catch(e => console.warn('Graphics warm-up skipped', e));
   await tick();
   createStreetLife({ workAt: (() => { const G = new Set(); for (const w of FRONTS.works) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) G.add((Math.floor(w.x / 16) + i) * 100003 + Math.floor(w.y / 16) + j); return (x, y) => G.has(Math.floor(x / 16) * 100003 + Math.floor(y / 16)); })(), kerb: ST.parkOff, kerbOff: ST.kerbOff, kerbMax: ST.kerbMax, kerbside: (x, y) => ST.clear(x, y, 0.25), world, Lit, lowq: LOWQ, v: '?v=1', more: entrances.cars, crowd, deck: (x, y, w) => deckOnly(x, y, w), /* a deck of its own: no road at the same height */ median: (x, y) => { const E = nearEdges(x, y, 10).filter((q) => ed[q.e] && DRIVE.has(RC[ec[q.e]]) && RC[ec[q.e]] !== 'service'); for (const p of E) for (const q of E) if (p.e < q.e && p.dx * q.dx + p.dy * q.dy < -0.85 && (x - p.px) * (x - q.px) + (y - p.py) * (y - q.py) < 0) return true; return false; }, lane: (x, y, dx, dy) => life && life.inLane(x, y, dx, dy), out: () => OUTH[Math.floor(hourNow()) % 24], roads: R.list, areas: D.areas, cls: rcls, gap: roadGap, blocked: (x, y, t) => inFootprint(x, y) || grounds.solid(x, y) || kirya.solid(x, y) || !!groundKind(x, y) || railGap(x, y) < 2.4 || treeNear(x, y, 2) < t || furniture.taken(x, y, 0.3) || (life && (life.blocks(x, y) || life.onBikePath(x, y))), busNear: (x, y) => cell(busCells, x, y, BC),
     stopNear(x, y, r = 14) { const i = Math.floor(x / 30), j = Math.floor(y / 30); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) for (const s of stopCells.get((i + p) * 100003 + j + q) || []) if (Math.hypot(s.x - x, s.y - y) < r) return true; return false; },
@@ -3402,7 +3438,6 @@ function sceneAudit() {
   o.counts = { shelters: shownStops.length, signals: signalPoles.length, lamps: lampList.length, benches: benches.length, buildingsOnRoad, shelterFootprints, treesInBuilding, treesAtShelters, treesMoved, treesInLane, treesOffGround, buildingsOffGround };
   return o;
 }
-if (BLOOM && BLOOM.build) BLOOM.build();
 const upThere = (r, x, y, yaw) => goesUp(r) && busLevel(r, x, y, yaw) - rideLevel(x, y, yaw) > 3; // on the ramp, above the traffic of the street
 const doorNear = (x, y, r = 4) => { let m = 99; for (const b of cellsNear(x, y, 24)) { if (b.gate) m = Math.min(m, Math.hypot(b.gate.x - x, b.gate.y - y) - b.gate.w / 3); if (!b.doors || !b.pts || x < b.bb[0] - r || x > b.bb[2] + r || y < b.bb[1] - r || y > b.bb[3] + r) continue; const P = b.arc ? b.arc.ring : b.pts; for (const d of b.doors) { const a = P[d.e], c = P[(d.e + 1) % P.length]; if (!a || !c) continue; const L = Math.hypot(c[0] - a[0], c[1] - a[1]), n = nCells(b.style, L), t = (Math.min(n - 1, d.c) + .5) / n; m = Math.min(m, Math.hypot(a[0] + (c[0] - a[0]) * t - x, a[1] + (c[1] - a[1]) * t - y)); } } return m; }; // metres to the nearest house door
 const deckOnly = (x, y, w) => { if (!BR.above(x, y)) return false; const z = rideLevel(x, y, w); for (const q of nearEdges(x, y, 14)) if (ed[q.e] && DRIVE.has(RC[ec[q.e]]) && Math.hypot(x - q.px, y - q.py) < (ew[q.e] || 7) / 2 + 0.6 && Math.abs(rideLevel(q.px, q.py, Math.atan2(q.dy, q.dx)) - z) < 2.5) return false; return roadGap(x, y) > 0.4 || Math.abs(z - level(x, y)) > 2 || [0, 1, 2].some((k) => Math.abs(rideLevel(x, y, w + k * 0.8) - z) > 2.5); };
@@ -3412,6 +3447,5 @@ const lifeCtx = { roads: R.list, rcls, deck: (...a) => deckOnly(...a), pave: (x,
     if (r.train) return null; const p = DRV.ahead(r, t); return p && !upThere(r, p[0], p[1], p[2]) ? p : null; },
   rides: () => liveRides.values(), clock: () => clock }; // what life.js needs to know of the city
 const trafficAudit = (sec = 60, spots) => life.audit({ simulate, sec, spots, look(x, y) { controls.target.set(x, 0, -y); camera.position.set(x + 60, 70, -y + 90); camera.updateMatrixWorld(); } }); // minutes of traffic at places all over the city: every contact and every impossible movement
-BR.sink(world); // the stations of other modules go down with their tracks
 window.__city = { marketNight, GATES, LAMPS, trains: TRN, trainAudit, setHour: (v) => { hourSet = v; }, FRONTS, gates, grounds, bridges: BR, bridgeStats, rideLevel, level, fixes: FIX, KD, kinds, kindsNear, blist: B.list, lampLight, kirya, furniture, coast, planting, entrances, B, roadGap, treeNear, inFootprint, onGreen, trafficAudit, lifeCtx, towers, civic, streets: ST, streets3d: S3, shops, waters, facades, matU, drawScene, skyU, hemi, sun, updateEnv, lmLog, setFollowView, frameLoop, sceneAudit, groundKind, railGap, rainU, rain, canvas: renderer.domElement, stops: shownStops, near, getPR: () => prNow, facadeUniforms, phRT, PH, setPhoto, world, counts: M.counts, tall: (h) => B.list.filter((b) => b.pts && b.h >= h).map((b) => [+(b.cy / M.k[1] + M.origin[1]).toFixed(4), +(b.cx / M.k[0] + M.origin[0]).toFixed(4), Math.round(b.h), b.name || '', b.lm || '']), audit, replay, treesOnRoad: () => [treesOnRoad, NT], roadDepth, bodyFits, simulate, nearEdges, underBuilding, camera, controls, scene, renderer, busSlots, busMesh, tiles, setTod, updateBuses, liveRides, startFollow, getFollow: () => follow, getClock: () => clock, getLag: () => liveLag };
 Object.assign(window.__city, { DRV, drv: { bodyFits, axis: roadAxis, level: busLevel, trunk: trunkGap }, ingest: ingestRows, live: { get clock() { return clock; }, get newest() { return liveNewest; }, get lag() { return liveLag; }, frame(dt) { const m = replayMode; replayMode = false; runClock(dt); replayMode = m; frameDt = dt; updateBuses(); }, hold() { replayMode = true; lagSet = false; clock = 0; liveRides.clear(); TRN.reset(); liveNewest = 0; } } }); // what the live tests need
